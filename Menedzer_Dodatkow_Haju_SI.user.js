@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.0.1
+// @version      1.0.2
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -4998,7 +4998,9 @@ body .mt-quick small{color:#8fd39a!important}
         const grid = win.querySelector('.hm-grid');
         if (!grid) return;
         const q = searchTxt.trim().toLowerCase();
-        const list = ADDONS.filter(a => !q || (a.name + ' ' + a.desc).toLowerCase().includes(q));
+        // lista zawsze alfabetycznie (także po dodaniu nowych dodatków)
+        const list = ADDONS.filter(a => !q || (a.name + ' ' + a.desc).toLowerCase().includes(q))
+            .slice().sort((a, b) => a.name.localeCompare(b.name, 'pl', { sensitivity: 'base' }));
         grid.innerHTML = list.length ? '' : '<div class="hm-empty" style="grid-column:1/-1">Brak dodatków pasujących do „' + hmEsc(searchTxt) + '”</div>';
         list.forEach(a => {
             const ui = ADDON_UI[a.id] || {};
