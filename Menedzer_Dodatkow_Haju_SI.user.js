@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.0.2
+// @version      1.0.3
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -4580,6 +4580,9 @@
 
     // ===================== Menedżer dodatków =====================
     const HM_KEY = 'hmenedzer_v1';
+    // Numer wersji wstawiany automatycznie przy budowaniu pliku – z nagłówka @version.
+    const HM_VERSION = '1.0.3';
+    const HM_REPO = 'https://github.com/Haju1337/Margonem-Dodatki-Haju';
     const HM_ICON_DEFAULT = { x: 12, y: 140 };
 
     // Pierwsze uruchomienie = brak zapisu menedżera w tej przeglądarce.
@@ -4731,6 +4734,12 @@
 .hm-sel:focus,.hm-num:focus{border-color:#43d465}
 .hm-num{width:90px}
 .hm-keys{flex-wrap:wrap}
+.hm-ver .hm-verline{display:flex;gap:10px;align-items:center}
+.hm-ver .hm-vlogo{width:34px;height:34px;flex:none;filter:drop-shadow(0 0 5px rgba(60,255,110,.6))}
+.hm-ver .hm-vlogo svg{width:100%;height:100%}
+.hm-ver small{margin-bottom:0!important}
+.hm-ver .hm-vnum{color:#9dff9f;font-weight:700}
+.hm-ver .hm-keys{margin-top:8px}
 .hm-optgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .hm-opt{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #23402a;border-radius:7px;background:rgba(10,25,14,.5);cursor:pointer;user-select:none}
 .hm-opt:hover{border-color:#3c8f4f}
@@ -5265,6 +5274,13 @@ body .mt-quick small{color:#8fd39a!important}
         r.c.appendChild(button('Usuń', () => { hm.resetKey = null; hmSave(); stopRecording(); rb.repaint(); }));
         r.c.appendChild(button('Resetuj teraz', resetIcon));
         wrap.appendChild(r.r);
+        const v = el('div', 'hm-row hm-ver');
+        v.innerHTML = '<div class="hm-verline"><span class="hm-vlogo">' + HM_FLAME_SVG + '</span><div><b>Menedżer dodatków Haju</b>' +
+            '<small>Wersja <span class="hm-vnum">' + hmEsc(HM_VERSION) + '</span> · Autor: Haju · aktualizacje automatycznie przez Tampermonkey</small></div></div>';
+        const vk = el('div', 'hm-keys');
+        vk.appendChild(button('Strona projektu na GitHubie', () => window.open(HM_REPO, '_blank')));
+        v.appendChild(vk);
+        wrap.appendChild(v);
         wrap.appendChild(row('Jak ustawić skrót', 'Kliknij przycisk ze skrótem i naciśnij klawisz albo kombinację (np. Alt+G, Ctrl+Shift+H, F8). Esc anuluje. ' +
             'Skróty nie działają, gdy piszesz na czacie lub w polu tekstowym.').r);
     }
