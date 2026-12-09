@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lepszy czat (SI)
 // @author       Haju
-// @version      1.0.0
+// @version      1.0.1
 // @description  Własne kolory kanałów czatu, mniejsze karty, ukrywanie kart i wybór, co widać na czacie ogólnym. Ustawienia: ⚙ przy kartach czatu.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -125,11 +125,11 @@
 #lc-win .lc-nav button.on{background:rgba(60,200,100,.16);color:#b9ffb5;box-shadow:inset 2px 0 0 #43d465}
 #lc-win .lc-body{flex:1;padding:8px;max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:5px}
 #lc-win .lc-row{display:flex;align-items:center;gap:10px;padding:6px 9px;border:1px solid #23402a;border-radius:7px;background:rgba(20,40,25,.55)}
-#lc-win .lc-row span{flex:1}
+#lc-win .lc-row > span:last-child{flex:1}
 #lc-win .lc-row.lc-sw{cursor:pointer;user-select:none}
 #lc-win .lc-row.lc-sw.on{border-color:#43d465;background:rgba(30,80,42,.45)}
 #lc-win input[type=color]{width:42px;height:24px;padding:0;border:1px solid #2a5a35;border-radius:5px;background:#07100a;cursor:pointer}
-#lc-win .lc-tgl{flex:none;width:30px;height:16px;border-radius:8px;background:#2a3a2d;position:relative;transition:background .15s}
+#lc-win .lc-tgl{flex:none!important;width:30px;height:16px;border-radius:8px;background:#2a3a2d;position:relative;transition:background .15s}
 #lc-win .lc-tgl::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#8aa18e;transition:left .15s,background .15s}
 #lc-win .lc-sw.on .lc-tgl{background:#1f8f3c}
 #lc-win .lc-sw.on .lc-tgl::after{left:16px;background:#d8ffd0}

@@ -42,7 +42,7 @@ Po instalacji Tampermonkey sam pobiera nowe wersje z tego repozytorium.
 | **Lepszy czat** | Własne kolory kanałów, mniejsze karty czatu, ukrywanie kart i wybór wiadomości na czacie ogólnym. |
 | **Ile expa** | Po walce pokazuje zdobyte doświadczenie także w procentach poziomu; żółte komunikaty wyżej. |
 | **Procenty na paskach** | Procent życia i doświadczenia wypisany na paskach HP i EXP. |
-| **Ostatnia walka** | PPM na ikonie trybu PvP otwiera ponownie okno ostatniej walki. |
+| **Ostatnia walka** | PPM na ikonie koloru mapy (obok czatu) otwiera ponownie okno ostatniej walki. |
 | **Usuwanie reklamy NI** | Usuwa z ekranu gry reklamę nowego interfejsu. |
 | **New Depo** | Depozyt: zamiana miejscami, łączenie stosów, sortowanie, wyszukiwanie we wszystkich zakładkach, zaznaczanie i przenoszenie grup, przydziały zakładek (np. zakładka tylko na błogosławieństwa). |
 

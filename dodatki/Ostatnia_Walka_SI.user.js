@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Ostatnia walka (SI)
 // @author       Haju
-// @version      1.0.0
-// @description  Prawy przycisk myszy na ikonie trybu PvP otwiera z powrotem okno ostatniej walki.
+// @version      1.0.1
+// @description  PPM na ikonie koloru mapy (obok czatu) otwiera ponownie okno ostatniej walki.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
 // @exclude      https://www.margonem.pl/*

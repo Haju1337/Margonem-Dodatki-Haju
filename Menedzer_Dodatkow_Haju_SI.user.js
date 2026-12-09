@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.0.3
+// @version      1.0.4
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -3003,11 +3003,11 @@
             #lc-win .lc-nav button.on{background:rgba(60,200,100,.16);color:#b9ffb5;box-shadow:inset 2px 0 0 #43d465}
             #lc-win .lc-body{flex:1;padding:8px;max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:5px}
             #lc-win .lc-row{display:flex;align-items:center;gap:10px;padding:6px 9px;border:1px solid #23402a;border-radius:7px;background:rgba(20,40,25,.55)}
-            #lc-win .lc-row span{flex:1}
+            #lc-win .lc-row > span:last-child{flex:1}
             #lc-win .lc-row.lc-sw{cursor:pointer;user-select:none}
             #lc-win .lc-row.lc-sw.on{border-color:#43d465;background:rgba(30,80,42,.45)}
             #lc-win input[type=color]{width:42px;height:24px;padding:0;border:1px solid #2a5a35;border-radius:5px;background:#07100a;cursor:pointer}
-            #lc-win .lc-tgl{flex:none;width:30px;height:16px;border-radius:8px;background:#2a3a2d;position:relative;transition:background .15s}
+            #lc-win .lc-tgl{flex:none!important;width:30px;height:16px;border-radius:8px;background:#2a3a2d;position:relative;transition:background .15s}
             #lc-win .lc-tgl::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#8aa18e;transition:left .15s,background .15s}
             #lc-win .lc-sw.on .lc-tgl{background:#1f8f3c}
             #lc-win .lc-sw.on .lc-tgl::after{left:16px;background:#d8ffd0}
@@ -3246,7 +3246,7 @@
         {
             id: 'ostatnia_walka',
             name: 'Ostatnia walka',
-            desc: 'Prawy przycisk myszy na ikonie trybu PvP otwiera ponownie okno ostatniej walki.',
+            desc: 'PPM na ikonie koloru mapy (obok czatu) otwiera ponownie okno ostatniej walki.',
             start: function () {
             (function () {
                 'use strict';
@@ -4581,7 +4581,7 @@
     // ===================== Menedżer dodatków =====================
     const HM_KEY = 'hmenedzer_v1';
     // Numer wersji wstawiany automatycznie przy budowaniu pliku – z nagłówka @version.
-    const HM_VERSION = '1.0.3';
+    const HM_VERSION = '1.0.4';
     const HM_REPO = 'https://github.com/Haju1337/Margonem-Dodatki-Haju';
     const HM_ICON_DEFAULT = { x: 12, y: 140 };
 
