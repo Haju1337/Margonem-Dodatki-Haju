@@ -1,0 +1,616 @@
+// ==UserScript==
+// @name         Menedżer toreb (SI)
+// @author       Haju
+// @version      1.5.0
+// @description  Wyszukiwanie, sortowanie, łączenie stosów i czyszczenie toreb na SI.
+// @match        https://*.margonem.pl/*
+// @exclude      https://commons.margonem.pl/*
+// @exclude      https://www.margonem.pl/*
+// @exclude      https://forum.margonem.pl/*
+// @exclude      https://addons2.margonem.pl/*
+// @run-at       document-idle
+// @noframes
+// @grant        none
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    const KEY = 'menedzer_toreb_v1';
+    const COLS = 7;             // kolumn w torbie
+    const ROWS_PER_BAG = 6;     // wierszy na torbę
+    const BAG_ROWS = 18;        // 3 zwykłe torby (wiersze 0–17)
+    const MOVE_GAP_MS = 250;    // odstęp między przesunięciami
+    const DESTROY_GAP_MS = 1100;// odstęp między niszczeniem przedmiotów
+    const RARITY_ORDER = { common: 1, unique: 2, heroic: 3, upgraded: 4, legendary: 5, artefact: 6 };
+
+    // ---------- ustawienia ----------
+    function load() {
+        const def = { sortKey: 'cl', sortDir: 'asc', sortScope: 'all', hotkey: null, quick: { x: 300, y: 80 }, open: false, win: { x: 200, y: 150 }, btn: { x: 10, y: 240 } };
+        try { return Object.assign(def, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return def; }
+    }
+    const cfg = load();
+    function save() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* nic */ } }
+
+    // ---------- gra ----------
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    let busy = false;
+
+    function msg(t) { try { if (typeof window.message === 'function') window.message(t); } catch (e) { /* nic */ } }
+
+    function stats(it) {
+        const out = {};
+        String(it.stat || '').split(';').forEach(p => {
+            if (!p) return;
+            const i = p.indexOf('=');
+            if (i === -1) out[p] = ''; else out[p.slice(0, i)] = p.slice(i + 1);
+        });
+        return out;
+    }
+
+    function allItems() {
+        const g = window.g;
+        if (!g || !g.item) return [];
+        return Object.values(g.item).filter(it => it && it.loc === 'g');
+    }
+    // Przedmioty leżące w 3 zwykłych torbach (bez założonych).
+    function bagItems() {
+        return allItems().filter(it => +it.st === 0 && +it.y < BAG_ROWS);
+    }
+
+    function request(q) {
+        return new Promise(resolve => {
+            let done = false;
+            const finish = () => { if (!done) { done = true; resolve(); } };
+            try { window._g(q, finish); } catch (e) { finish(); }
+            setTimeout(finish, 3000); // gdyby gra nie wywołała odpowiedzi
+        });
+    }
+    const moveItem = (it, x, y) => request('moveitem&st=0&id=' + it.id + '&x=' + x + '&y=' + y);
+    const destroyItem = it => request('moveitem&st=-2&id=' + it.id);
+
+    function showBag(n) {
+        try {
+            const el = document.querySelector('[bag="' + n + '"]');
+            if (el) el.click();
+        } catch (e) { /* nic */ }
+    }
+
+    function bagCaps() {
+        const b = (window.g && window.g.bags) || [];
+        const caps = [];
+        for (let i = 0; i < 3; i++) {
+            const v = Array.isArray(b[i]) ? +b[i][0] : +b[i];
+            caps.push(isFinite(v) && v > 0 ? Math.min(v, COLS * ROWS_PER_BAG) : 0);
+        }
+        return caps;
+    }
+
+    // ---------- przyciemnianie (wyszukiwarka / podgląd do zniszczenia) ----------
+    function dimAllExcept(keepIds) {
+        const keep = new Set(keepIds.map(String));
+        allItems().forEach(it => {
+            const el = document.querySelector('#bag #item' + it.id);
+            if (el) el.style.filter = keep.has(String(it.id)) ? '' : 'brightness(0.35)';
+        });
+    }
+    function undim() {
+        document.querySelectorAll('#bag .item').forEach(el => { el.style.filter = ''; });
+    }
+
+    function search(text) {
+        undim();
+        const q = (text || '').trim().toLowerCase();
+        if (!q) return 0;
+        const found = bagItems().filter(it => String(it.name || '').toLowerCase().includes(q));
+        dimAllExcept(found.map(it => it.id));
+        if (found.length) showBag(Math.floor(+found[0].y / ROWS_PER_BAG));
+        return found.length;
+    }
+
+    // ---------- sortowanie ----------
+    function comparator() {
+        const dir = cfg.sortDir === 'desc' ? -1 : 1;
+        const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'pl');
+        const keys = {
+            cl: (a, b) => (+a.cl) - (+b.cl),
+            rarity: (a, b) => (RARITY_ORDER[stats(a).rarity] || 1) - (RARITY_ORDER[stats(b).rarity] || 1),
+            name: byName
+        };
+        const k = keys[cfg.sortKey] || keys.cl;
+        return (a, b) => (k(a, b) * dir) || byName(a, b) || ((+a.id) - (+b.id));
+    }
+
+    // Wolne pola w kolejności: torba 1, 2, 3; w torbie od lewej do prawej, z góry na dół.
+    function targetSlots(onlyBag) {
+        const caps = bagCaps();
+        const slots = [];
+        caps.forEach((cap, bag) => {
+            if (onlyBag !== undefined && bag !== onlyBag) return;
+            for (let i = 0; i < cap; i++) {
+                slots.push({ x: i % COLS, y: Math.floor(i / COLS) + bag * ROWS_PER_BAG });
+            }
+        });
+        return slots;
+    }
+
+    const bagOf = it => Math.floor(+it.y / ROWS_PER_BAG);
+
+    // Układa podane przedmioty na podanych polach (dwa przejścia: przesunięcie na zajęte pole
+    // zamienia przedmioty miejscami, drugie przejście dopina resztę).
+    async function arrange(getItems, slots) {
+        for (let pass = 0; pass < 2; pass++) {
+            const order = getItems().sort(comparator()).map(it => it.id);
+            let shownBag = -1;
+            for (let i = 0; i < order.length && i < slots.length; i++) {
+                const it = window.g.item[order[i]];
+                if (!it || it.loc !== 'g' || +it.st !== 0) continue;
+                const t = slots[i];
+                if (+it.x === t.x && +it.y === t.y) continue;
+                const bag = Math.floor(t.y / ROWS_PER_BAG);
+                if (bag !== shownBag) { showBag(bag); shownBag = bag; }
+                await moveItem(it, t.x, t.y);
+                await sleep(MOVE_GAP_MS);
+            }
+        }
+    }
+
+    // scope: 'all' = wszystkie torby jako jedna całość, 'each' = każda torba osobno, 0/1/2 = tylko ta torba
+    async function sortBags(scope) {
+        if (busy) return msg('Poczekaj, trwa poprzednia operacja');
+        if (scope === undefined) scope = cfg.sortScope;
+        if (typeof scope === 'string' && /^[0-2]$/.test(scope)) scope = +scope;
+        busy = true;
+        undim();
+        msg('Sortowanie rozpoczęte');
+        try {
+            if (scope === 'all') {
+                await arrange(bagItems, targetSlots());
+            } else {
+                const bags = scope === 'each' ? [0, 1, 2] : [scope];
+                for (const b of bags) {
+                    const slots = targetSlots(b);
+                    if (!slots.length) continue;
+                    await arrange(() => bagItems().filter(it => bagOf(it) === b), slots);
+                }
+            }
+            msg('Sortowanie zakończone');
+        } finally {
+            busy = false;
+        }
+    }
+
+    // ---------- łączenie stosów ----------
+    async function mergeStacks(filter) {
+        if (busy) return msg('Poczekaj, trwa poprzednia operacja');
+        busy = true;
+        msg('Łączenie rozpoczęte');
+        let merged = 0;
+        try {
+            const groups = {};
+            bagItems().forEach(it => {
+                const s = stats(it);
+                if (s.cansplit !== '1' || !s.amount || !s.capacity) return;
+                if (+s.amount >= +s.capacity) return;
+                if (filter && !filter(it)) return;
+                (groups[it.tpl] = groups[it.tpl] || []).push(it);
+            });
+            for (const list of Object.values(groups)) {
+                if (list.length < 2) continue;
+                // największe stosy jako cel, najmniejsze dosypujemy
+                list.sort((a, b) => +stats(b).amount - +stats(a).amount);
+                const used = new Set();
+                for (const target of list) {
+                    if (used.has(target.id)) continue;
+                    let amount = +stats(target).amount;
+                    const cap = +stats(target).capacity;
+                    for (let i = list.length - 1; i >= 0; i--) {
+                        const src = list[i];
+                        if (src === target || used.has(src.id)) continue;
+                        const a = +stats(src).amount;
+                        if (a > cap - amount) continue;
+                        await moveItem(src, +target.x, +target.y);
+                        await sleep(MOVE_GAP_MS);
+                        used.add(src.id);
+                        amount += a;
+                        merged++;
+                        if (amount >= cap) break;
+                    }
+                    used.add(target.id);
+                }
+            }
+            msg(merged ? 'Łączenie zakończone (' + merged + ')' : 'Nic do złączenia');
+        } finally {
+            busy = false;
+        }
+    }
+
+    // ---------- niszczenie (zawsze z potwierdzeniem) ----------
+    function isExpired(it) {
+        const e = +stats(it).expires;
+        const now = typeof window.unix_time === 'function' ? window.unix_time() : Math.floor(Date.now() / 1000);
+        return !!e && e < now;
+    }
+
+    function askDestroy(filter, label) {
+        if (busy) return msg('Poczekaj, trwa poprzednia operacja');
+        const list = bagItems().filter(filter);
+        if (!list.length) return msg('Nie znaleziono przedmiotów');
+        dimAllExcept(list.map(it => it.id));
+        showBag(Math.floor(+list[0].y / ROWS_PER_BAG));
+        confirmBox(
+            'Zniszczyć ' + list.length + ' szt.?<br><small>' + esc(label) + ' – podświetlone w torbach. Tego nie da się cofnąć.</small>',
+            async () => {
+                busy = true;
+                msg('Niszczę przedmioty (' + list.length + ')');
+                try {
+                    for (const it of list) {
+                        const cur = window.g.item[it.id];
+                        if (!cur || cur.loc !== 'g' || +cur.st !== 0) continue;
+                        await destroyItem(cur);
+                        await sleep(DESTROY_GAP_MS);
+                    }
+                    msg('Czyszczenie zakończone');
+                } finally {
+                    busy = false;
+                    undim();
+                }
+            },
+            undim
+        );
+    }
+
+    // ---------- interfejs ----------
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function css() {
+        const st = document.createElement('style');
+        st.textContent = `
+#mt-btn{position:fixed;z-index:600;width:26px;height:26px;border-radius:50%;background:#2c2820;border:1px solid #6b5a3a;
+ color:#e6dcc8;font:bold 11px Arial;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;
+ box-shadow:0 2px 6px rgba(0,0,0,.5)}
+.mt-win{position:fixed;z-index:601;width:210px;background:#1d1b18;border:1px solid #6b5a3a;border-radius:4px;color:#e6dcc8;
+ font:12px Arial;box-shadow:0 3px 10px rgba(0,0,0,.6)}
+.mt-head{display:flex;justify-content:space-between;align-items:center;padding:3px 6px;background:#2c2820;border-bottom:1px solid #6b5a3a;
+ cursor:move;border-radius:4px 4px 0 0;user-select:none}
+.mt-x{cursor:pointer;color:#c9a96a;font-weight:bold}
+.mt-x:hover{color:#fff}
+.mt-body{padding:8px}
+.mt-body input,.mt-body select{width:100%;box-sizing:border-box;margin-bottom:6px;background:#0f0e0c;color:#e6dcc8;border:1px solid #6b5a3a;
+ border-radius:3px;padding:3px;font:12px Arial}
+.mt-body label{display:block;font-size:11px;color:#a89c84;margin-bottom:2px}
+.mt-body button,.mt-confirm button{width:100%;margin-top:4px;padding:4px;color:#e6dcc8;border:1px solid #6b5a3a;border-radius:3px;cursor:pointer;
+ background:#3a3326;font:12px Arial}
+.mt-body button:hover,.mt-confirm button:hover{filter:brightness(1.25)}
+.mt-ok{background:#2f4a26!important}
+.mt-danger{background:#5a2424!important}
+.mt-confirm{position:fixed;z-index:700;left:50%;top:30%;transform:translateX(-50%);width:240px;background:#1d1b18;border:1px solid #a33;
+ border-radius:4px;color:#e6dcc8;font:12px Arial;padding:10px;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.7)}
+.mt-confirm small{color:#a89c84}
+.mt-row{display:flex;gap:6px}
+.mt-hk{display:flex;gap:4px;margin-bottom:6px}
+.mt-hk button{margin-top:0;width:auto;flex:1}
+.mt-hk .mt-hk-clear{flex:0 0 28px}
+.mt-rec{background:#5a4a1e!important}
+.mt-quick{position:fixed;z-index:602;width:190px;background:#1d1b18;border:1px solid #6b5a3a;border-radius:4px;color:#e6dcc8;
+ font:12px Arial;box-shadow:0 3px 10px rgba(0,0,0,.6);display:none}
+.mt-quick .mt-head{padding:2px 6px}
+.mt-quick .mt-head b{font-size:11px}
+.mt-quick input{width:100%;box-sizing:border-box;background:#0f0e0c;color:#e6dcc8;border:1px solid #6b5a3a;border-radius:3px;
+ padding:4px;font:12px Arial;outline:none}
+.mt-quick .mt-qbody{padding:6px}
+.mt-quick small{display:block;margin-top:3px;color:#a89c84;font-size:10px;min-height:12px}
+`;
+        document.head.appendChild(st);
+    }
+
+    function confirmBox(html, onYes, onNo) {
+        const old = document.querySelector('.mt-confirm');
+        if (old) old.remove();
+        const box = document.createElement('div');
+        box.className = 'mt-confirm';
+        box.innerHTML = '<div>' + html + '</div><div class="mt-row"><button class="mt-danger">Zniszcz</button><button>Anuluj</button></div>';
+        document.body.appendChild(box);
+        const [yes, no] = box.querySelectorAll('button');
+        yes.addEventListener('click', () => { box.remove(); onYes(); });
+        no.addEventListener('click', () => { box.remove(); if (onNo) onNo(); });
+    }
+
+    function draggable(el, handle, onEnd) {
+        let drag = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
+        handle.addEventListener('mousedown', e => {
+            if (e.target.classList && e.target.classList.contains('mt-x')) return;
+            drag = true; moved = false;
+            sx = e.clientX; sy = e.clientY; ox = el.offsetLeft; oy = el.offsetTop;
+            e.preventDefault();
+        });
+        document.addEventListener('mousemove', e => {
+            if (!drag) return;
+            const dx = e.clientX - sx, dy = e.clientY - sy;
+            if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+            el.style.left = (ox + dx) + 'px';
+            el.style.top = (oy + dy) + 'px';
+        });
+        document.addEventListener('mouseup', () => {
+            if (!drag) return;
+            drag = false;
+            onEnd(moved);
+        });
+    }
+
+    function ui() {
+        css();
+        const btn = document.createElement('div');
+        btn.id = 'mt-btn';
+        btn.textContent = 'MT';
+        btn.title = 'Menedżer toreb (przeciągnij, aby przesunąć)';
+        btn.style.left = cfg.btn.x + 'px';
+        btn.style.top = cfg.btn.y + 'px';
+
+        const win = document.createElement('div');
+        win.className = 'mt-win';
+        win.style.left = cfg.win.x + 'px';
+        win.style.top = cfg.win.y + 'px';
+        win.style.display = cfg.open ? 'block' : 'none';
+        win.innerHTML =
+            '<div class="mt-head"><span class="mt-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="mtG" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0" stop-color="#d8ffb0"/><stop offset="1" stop-color="#22c34a"/></linearGradient></defs>' +
+            '<path fill="url(#mtG)" d="M8 7V6a4 4 0 0 1 8 0v1h3a1 1 0 0 1 1 1l-1 12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 8a1 1 0 0 1 1-1zm2 0h4V6a2 2 0 0 0-4 0z"/>' +
+            '<rect x="8" y="11" width="8" height="2" rx="1" fill="#06200c"/></svg></span>' +
+            '<b>Menedżer toreb</b><span class="mt-x" title="Zamknij">✕</span></div>' +
+            '<div class="mt-body">' +
+            '<input type="text" class="mt-search" placeholder="Szukaj w torbach…">' +
+            '<label>Sortowanie po</label><select class="mt-key">' +
+            '<option value="cl">typie</option><option value="rarity">rzadkości</option><option value="name">nazwie</option></select>' +
+            '<label>Kierunek</label><select class="mt-dir"><option value="asc">rosnąco</option><option value="desc">malejąco</option></select>' +
+            '<label>Zakres sortowania</label><select class="mt-scope">' +
+            '<option value="all">wszystkie torby razem</option><option value="each">każda torba osobno</option>' +
+            '<option value="0">tylko torba 1</option><option value="1">tylko torba 2</option><option value="2">tylko torba 3</option></select>' +
+            '<label>Skrót do wyszukiwania</label>' +
+            '<div class="mt-hk"><button class="mt-hk-set" title="Kliknij i naciśnij klawisz lub kombinację">brak</button>' +
+            '<button class="mt-hk-clear" title="Usuń skrót">✕</button></div>' +
+            '<button class="mt-ok mt-sort"><i class="mt-i">⇅</i>Sortuj torby</button>' +
+            '<button class="mt-ok mt-merge"><i class="mt-i">⧉</i>Złącz przedmioty</button>' +
+            '<button class="mt-danger mt-clean"><i class="mt-i">✕</i>Usuń przeterminowane</button>' +
+            '</div>';
+
+        document.body.appendChild(btn);
+        document.body.appendChild(win);
+
+        const key = win.querySelector('.mt-key');
+        const dir = win.querySelector('.mt-dir');
+        const scopeSel = win.querySelector('.mt-scope');
+        key.value = cfg.sortKey;
+        dir.value = cfg.sortDir;
+        scopeSel.value = String(cfg.sortScope);
+        scopeSel.addEventListener('change', () => { cfg.sortScope = scopeSel.value; save(); });
+        key.addEventListener('change', () => { cfg.sortKey = key.value; save(); });
+        dir.addEventListener('change', () => { cfg.sortDir = dir.value; save(); });
+
+        const input = win.querySelector('.mt-search');
+        let t;
+        input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => search(input.value), 300); });
+        // żeby pisanie w polu nie poruszało postacią
+        input.addEventListener('keydown', e => e.stopPropagation());
+        input.addEventListener('keyup', e => e.stopPropagation());
+
+        // ----- skrót klawiszowy -----
+        const hkBtn = win.querySelector('.mt-hk-set');
+        let recording = false;
+        const showHk = () => { hkBtn.textContent = recording ? 'naciśnij klawisz…' : hotkeyLabel(cfg.hotkey); hkBtn.classList.toggle('mt-rec', recording); };
+        showHk();
+        hkBtn.addEventListener('click', () => { recording = true; showHk(); });
+        win.querySelector('.mt-hk-clear').addEventListener('click', () => { recording = false; cfg.hotkey = null; save(); showHk(); });
+
+        window.addEventListener('keydown', e => {
+            if (recording) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.code === 'Escape') { recording = false; showHk(); return; }
+                if (['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(e.code)) return;
+                cfg.hotkey = { code: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey };
+                recording = false;
+                save();
+                showHk();
+                return;
+            }
+            if (!hotkeyMatches(e)) return;
+            const quickOpen = quick.style.display === 'block';
+            // Skrót z Ctrl/Alt albo F1–F12 drugi raz zamyka okienko (także gdy kursor jest w polu wyszukiwania).
+            // Pojedynczy zwykły klawisz (np. samo Z) nigdy nie zamyka – można go normalnie wpisać w nazwie.
+            if (quickOpen && hotkeyCanClose(cfg.hotkey) && (e.target === qInput || !isTyping(e.target))) {
+                e.preventDefault();
+                e.stopPropagation();
+                closeQuick();
+                return;
+            }
+            // Nie przechwytujemy, gdy piszesz (czat, pola tekstowe) – wtedy klawisz działa normalnie.
+            if (isTyping(e.target)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            openQuick();
+        }, true);
+
+        // Esc w polu wyszukiwania: wyczyść i wróć do gry.
+        input.addEventListener('keydown', e => {
+            if (e.key === 'Escape') { input.value = ''; undim(); input.blur(); }
+        });
+
+        // ----- małe okno szybkiego wyszukiwania (pod skrótem) -----
+        const quick = document.createElement('div');
+        quick.className = 'mt-quick';
+        quick.style.left = cfg.quick.x + 'px';
+        quick.style.top = cfg.quick.y + 'px';
+        quick.innerHTML =
+            '<div class="mt-head"><b>Szukaj w torbach</b><span class="mt-x" title="Zamknij (Esc)">✕</span></div>' +
+            '<div class="mt-qbody"><input type="text" placeholder="Nazwa przedmiotu…"><small></small></div>';
+        document.body.appendChild(quick);
+        const qInput = quick.querySelector('input');
+        const qInfo = quick.querySelector('small');
+        let qt;
+        const runQuick = () => {
+            const n = search(qInput.value);
+            qInfo.textContent = qInput.value.trim() ? (n ? 'Znaleziono: ' + n : 'Brak takich przedmiotów') : '';
+        };
+        qInput.addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(runQuick, 250); });
+        qInput.addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Escape') closeQuick();
+        });
+        qInput.addEventListener('keyup', e => e.stopPropagation());
+        const closeQuick = () => {
+            quick.style.display = 'none';
+            qInput.value = '';
+            qInfo.textContent = '';
+            undim();
+            qInput.blur();
+        };
+        function openQuick() {
+            quick.style.display = 'block';
+            qInput.focus();
+            qInput.select();
+        }
+        quick.querySelector('.mt-x').addEventListener('click', closeQuick);
+        draggable(quick, quick.querySelector('.mt-head'), () => {
+            cfg.quick = { x: quick.offsetLeft, y: quick.offsetTop };
+            save();
+        });
+
+        win.querySelector('.mt-sort').addEventListener('click', () => sortBags());
+        win.querySelector('.mt-merge').addEventListener('click', () => mergeStacks());
+        win.querySelector('.mt-clean').addEventListener('click', () => askDestroy(isExpired, 'Przeterminowane przedmioty'));
+
+        const setOpen = open => {
+            cfg.open = open;
+            save();
+            win.style.display = open ? 'block' : 'none';
+            if (!open) { input.value = ''; undim(); }
+        };
+        win.querySelector('.mt-x').addEventListener('click', () => setOpen(false));
+
+        // odświeżenie kontrolek po zmianie ustawień z menedżera dodatków
+        mtUi = {
+            setOpen,
+            sync() {
+                key.value = cfg.sortKey;
+                dir.value = cfg.sortDir;
+                scopeSel.value = String(cfg.sortScope);
+                showHk();
+            }
+        };
+
+        draggable(win, win.querySelector('.mt-head'), () => {
+            cfg.win = { x: win.offsetLeft, y: win.offsetTop };
+            save();
+        });
+        draggable(btn, btn, moved => {
+            if (moved) {
+                cfg.btn = { x: btn.offsetLeft, y: btn.offsetTop };
+                save();
+            } else {
+                setOpen(win.style.display !== 'block');
+            }
+        });
+    }
+
+    // ---------- skrót ----------
+    function keyName(code) {
+        if (!code) return '?';
+        if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+        if (/^Digit\d$/.test(code)) return code.slice(5);
+        if (/^Numpad\d$/.test(code)) return 'Num' + code.slice(6);
+        const names = { Space: 'Spacja', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+            Semicolon: ';', Quote: "'", Backslash: '\\', Comma: ',', Period: '.', Slash: '/', Tab: 'Tab', Enter: 'Enter' };
+        return names[code] || code;
+    }
+    function hotkeyLabel(hk) {
+        if (!hk) return 'brak';
+        return (hk.ctrl ? 'Ctrl+' : '') + (hk.alt ? 'Alt+' : '') + (hk.shift ? 'Shift+' : '') + keyName(hk.code);
+    }
+    function hotkeyMatches(e) {
+        const hk = cfg.hotkey;
+        return !!hk && e.code === hk.code && !!e.ctrlKey === !!hk.ctrl && !!e.altKey === !!hk.alt && !!e.shiftKey === !!hk.shift;
+    }
+    // Ctrl/Alt (+ ewentualnie Shift) albo klawisz F1–F12 – samo Shift+litera to zwykłe pisanie wielką literą.
+    function hotkeyCanClose(hk) {
+        return !!hk && (!!hk.ctrl || !!hk.alt || /^F([1-9]|1[0-2])$/.test(hk.code));
+    }
+    function isTyping(el) {
+        if (!el) return false;
+        const tag = (el.tagName || '').toLowerCase();
+        return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+    }
+
+    // ---------- opcje w menu przedmiotu ----------
+    let mtUi = null;
+    window.MenedzerToreb = {
+        getCfg: () => cfg,
+        setCfg(k, v) { cfg[k] = v; save(); if (mtUi) mtUi.sync(); },
+        openWindow: () => { if (mtUi) mtUi.setOpen(true); },
+        hotkeyLabel: hk => hotkeyLabel(hk),
+        sort: scope => sortBags(scope),
+        mergeAll: () => mergeStacks(),
+        mergeName: id => {
+            const it = window.g.item[id];
+            if (it) mergeStacks(x => x.name === it.name);
+        },
+        cleanExpired: () => askDestroy(isExpired, 'Przeterminowane przedmioty'),
+        destroyName: id => {
+            const it = window.g.item[id];
+            if (it) askDestroy(x => x.name === it.name, 'Wszystkie: ' + it.name);
+        }
+    };
+
+    function itemFromEvent(e) {
+        const el = e && (e.currentTarget && e.currentTarget.nodeType === 1 ? e.currentTarget : e.target);
+        const itemEl = el && el.closest ? el.closest('.item') : null;
+        if (!itemEl || !itemEl.id || itemEl.id.indexOf('item') !== 0) return null;
+        const it = window.g && window.g.item && window.g.item[itemEl.id.slice(4)];
+        return it && it.loc === 'g' ? it : null;
+    }
+
+    function menuFor(it) {
+        if (+it.cl === 24) {
+            const out = [];
+            const bagIdx = +it.st - 20; // założona torba: st 20, 21, 22
+            if (bagIdx >= 0 && bagIdx <= 2) out.push(['Sortuj tę torbę', 'window.MenedzerToreb.sort(' + bagIdx + ')']);
+            return out.concat([
+                ['Sortuj torby', 'window.MenedzerToreb.sort()'],
+                ['Złącz przedmioty', 'window.MenedzerToreb.mergeAll()'],
+                ['Usuń przeterminowane', 'window.MenedzerToreb.cleanExpired()']
+            ]);
+        }
+        const out = [];
+        if (stats(it).cansplit === '1') out.push(['Złącz przedmiot', 'window.MenedzerToreb.mergeName(' + it.id + ')']);
+        if (+it.st === 0) out.push(['Zniszcz wszystkie takie', 'window.MenedzerToreb.destroyName(' + it.id + ')']);
+        return out;
+    }
+
+    function hookMenu() {
+        const orig = window.showMenu;
+        if (typeof orig !== 'function' || orig.__mt) return;
+        const wrapped = function (e, menu) {
+            try {
+                const it = itemFromEvent(e);
+                if (it && Array.isArray(menu)) {
+                    menuFor(it).forEach(m => { if (!menu.some(x => x && x[0] === m[0])) menu.push(m); });
+                }
+            } catch (err) { /* nic */ }
+            return orig.apply(this, arguments);
+        };
+        wrapped.__mt = true;
+        window.showMenu = wrapped;
+    }
+
+    // ---------- start ----------
+    const timer = setInterval(() => {
+        const g = window.g;
+        if (g && g.init > 4 && g.item && typeof window._g === 'function') {
+            clearInterval(timer);
+            ui();
+            hookMenu();
+        }
+    }, 500);
+})();
