@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Szukaj na aukcji (SI)
 // @author       Haju
-// @version      1.0.0
+// @version      1.1.0
 // @description  Upuść przedmiot na pole „Szukaj na aukcji”, aby znaleźć takie same przedmioty; PPM – przedmioty na Twój poziom i profesję.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -108,6 +108,23 @@
 #sna-box.sna-over{border-color:#b8ff6a;background:radial-gradient(circle at 50% 35%,#2f8a45 0%,#145a26 70%,#0a2e13 100%);
  box-shadow:0 0 16px rgba(160,255,120,.9),0 3px 8px rgba(0,0,0,.6)}
 #sna-box.sna-drag{cursor:grabbing}
+#sna-hint{position:fixed;z-index:10000;width:236px;padding:1px;border-radius:12px;pointer-events:none;opacity:0;transform:translateY(4px);
+ transition:opacity .15s,transform .15s;color:#d9f2dc;font:12px/1.35 "Segoe UI",Tahoma,Arial,sans-serif;
+ background:linear-gradient(135deg,#2f7a3e,#0e2a16 35%,#43d465 50%,#0e2a16 65%,#2f7a3e) 0 0/300% 300%;
+ animation:snaHintB 9s linear infinite;box-shadow:0 10px 26px rgba(0,0,0,.65),0 0 18px rgba(40,200,90,.18)}
+#sna-hint.show{opacity:1;transform:none}
+@keyframes snaHintB{to{background-position:300% 50%}}
+#sna-hint .h-in{border-radius:11px;padding:9px 10px 8px;
+ background:radial-gradient(120% 70% at 50% 0%,rgba(60,200,100,.16),transparent 60%),linear-gradient(170deg,#0f1c13 0%,#0a120c 70%,#080d09 100%)}
+#sna-hint b{display:block;color:#b9ffb5;font-size:13px;margin-bottom:6px;text-shadow:0 0 8px rgba(80,255,120,.35)}
+#sna-hint .h-row{display:flex;gap:8px;align-items:flex-start;margin-bottom:6px}
+#sna-hint .h-key{flex:none;min-width:34px;padding:1px 5px;border-radius:6px;text-align:center;font:700 10px "Segoe UI",Tahoma,Arial,sans-serif;
+ color:#06200c;background:linear-gradient(180deg,#7dff8f,#2fbf55);box-shadow:0 0 6px rgba(80,255,120,.4)}
+#sna-hint .h-row span:last-child{color:#cfe8d2}
+#sna-hint .h-lvl{color:#ffe08a;font-weight:700}
+#sna-hint .h-note{margin-top:2px;padding-top:6px;border-top:1px solid #24452c;color:#8fb397;font-size:11px}
+#sna-hint .h-note.warn{color:#ffd977}
+
 `;
         document.head.appendChild(st);
     }
@@ -133,18 +150,45 @@
         };
     }
 
+    // ---------- własny dymek po najechaniu ----------
+    let hint = null;
+    function hintHtml() {
+        const lvl = W.hero ? W.hero.lvl : 0;
+        const from = Math.max(1, lvl - LVL_RANGE), to = lvl + LVL_RANGE;
+        const open = auctionOpen();
+        return '<div class="h-in"><b>Szukaj na aukcji</b>' +
+            '<div class="h-row"><span class="h-key">Upuść</span><span>Przeciągnij tu przedmiot z torby – pokażę na aukcji jego odpowiedniki z tej samej kategorii.</span></div>' +
+            '<div class="h-row"><span class="h-key">PPM</span><span>Oferty dla Ciebie: poziom <span class="h-lvl">' + from + '–' + to + '</span>, Twoja profesja.</span></div>' +
+            '<div class="h-note' + (open ? '' : ' warn') + '">' + (open ? 'Okno aukcji jest otwarte – możesz szukać.' : 'Najpierw otwórz okno aukcji u aukcjonera.') + '</div></div>';
+    }
+    function showHint(box) {
+        if (!hint) { hint = document.createElement('div'); hint.id = 'sna-hint'; document.body.appendChild(hint); }
+        hint.innerHTML = hintHtml();
+        const r = box.getBoundingClientRect();
+        const w = 238, h = hint.offsetHeight || 140;
+        // obok pola: po prawej, a gdy brak miejsca – po lewej; w pionie przycięte do ekranu
+        let x = r.right + 10;
+        if (x + w > innerWidth) x = r.left - w - 10;
+        let y = r.top + r.height / 2 - h / 2;
+        y = Math.max(6, Math.min(y, innerHeight - h - 6));
+        hint.style.left = Math.max(6, x) + 'px';
+        hint.style.top = y + 'px';
+        hint.classList.add('show');
+    }
+    function hideHint() { if (hint) hint.classList.remove('show'); }
+    function bindHint(box) {
+        box.addEventListener('mouseenter', () => { if (!box.classList.contains('sna-drag')) showHint(box); });
+        box.addEventListener('mouseleave', hideHint);
+        box.addEventListener('mousedown', hideHint);
+    }
+
     function build() {
         css();
         const box = document.createElement('div');
         box.id = 'sna-box';
         box.innerHTML = ICON + '<span>Szukaj na<br>aukcji</span>';
-        const lvl = W.hero ? W.hero.lvl : 0;
-        const help = '<div style="text-align:center;padding:3px 6px">' +
-            'Upuść tu przedmiot, aby znaleźć takie same na aukcji (w jego kategorii).<br>' +
-            'PPM – przedmioty na poziom ' + Math.max(1, lvl - LVL_RANGE) + '–' + (lvl + LVL_RANGE) + ' dla Twojej profesji.<br>' +
-            'Okno aukcji musi być otwarte.</div>';
-        box.setAttribute('tip', help);
         document.body.appendChild(box);
+        bindHint(box);
 
         let pos = clampPos(loadPos());
         const place = () => { box.style.left = pos.x + 'px'; box.style.top = pos.y + 'px'; };
