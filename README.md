@@ -46,8 +46,6 @@ Po instalacji Tampermonkey sam pobiera nowe wersje z tego repozytorium.
 | **Usuwanie reklamy NI** | Usuwa z ekranu gry reklamę nowego interfejsu. |
 | **New Depo** | Depozyt: zamiana miejscami, łączenie stosów, sortowanie, wyszukiwanie we wszystkich zakładkach, zaznaczanie i przenoszenie grup, przydziały zakładek (np. zakładka tylko na błogosławieństwa). |
 
-![Menedżer toreb](docs/menedzer-toreb.png)
-
 ## Pojedyncze dodatki
 
 W katalogu [`dodatki/`](dodatki/) każdy dodatek leży też osobno – dla tych, którzy chcą zainstalować tylko jeden albo podejrzeć i przerobić jego kod. Polecana droga to jednak menedżer: ustawienia części dodatków (np. *Atak klawiszem*) i wspólny zielony wygląd okien są dostępne tylko w nim.
