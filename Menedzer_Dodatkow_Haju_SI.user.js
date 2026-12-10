@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.0.9
+// @version      1.1.0
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -5441,7 +5441,7 @@
     // ===================== Menedżer dodatków =====================
     const HM_KEY = 'hmenedzer_v1';
     // Numer wersji wstawiany automatycznie przy budowaniu pliku – z nagłówka @version.
-    const HM_VERSION = '1.0.9';
+    const HM_VERSION = '1.1.0';
     const HM_REPO = 'https://github.com/Haju1337/Margonem-Dodatki-Haju';
     const HM_ICON_DEFAULT = { x: 12, y: 140 };
 
@@ -5470,6 +5470,367 @@
         }
     }
     const hm = hmLoad();
+
+    // ===================== Motywy =====================
+    // Własne motywy autorstwa Haju – panel, czat, dolny pasek i ramka gry rysowane w całości kodem (SVG + CSS),
+    // bez obrazków z innych dodatków. Paleta kolorów decyduje o wariancie.
+    function hmThemeNiDark(pal) {
+        const P = Object.assign({
+            bg1: '#1d2024', bg2: '#141619',      // tło panelu (góra → dół)
+            box: '#22262a', boxLine: '#3a3f45',  // ramki sekcji
+            slot: '#101214', slotLine: '#33383d', slotHi: 'rgba(255,255,255,.05)',
+            head1: '#353a40', head2: '#24282c', headLine: '#4b5159',
+            accent: '#c8b27a',                   // złoty akcent (linie, aktywna zakładka)
+            label: '#9aa1a8', tabOn: '#2f3439',
+            frameMid: '#30353b', frameLine: '#5d646c'     // ramka gry: środek i jasna linia     // podpisy statystyk
+        }, pal || {});
+        const rect = (x, y, w, h, rx, fill, stroke) =>
+            '<rect x="' + (x + .5) + '" y="' + (y + .5) + '" width="' + (w - 1) + '" height="' + (h - 1) + '" rx="' + rx + '" fill="' + fill + '"' +
+            (stroke ? ' stroke="' + stroke + '"' : '') + '/>';
+        const slot = (x, y) => rect(x - 1, y - 1, 34, 34, 3, P.slot, P.slotLine) +
+            '<line x1="' + (x + 1) + '" y1="' + (y + .5) + '" x2="' + (x + 31) + '" y2="' + (y + .5) + '" stroke="' + P.slotHi + '"/>';
+        const frame = (w, h) => rect(0, 0, w, h, 0, 'none', '#000') +
+            '<rect x="2" y="2" width="' + (w - 4) + '" height="' + (h - 4) + '" fill="none" stroke="' + P.frameMid + '" stroke-width="2"/>' +
+            rect(3, 3, w - 6, h - 6, 0, 'none', P.frameLine);
+        let s = '<svg xmlns="http://www.w3.org/2000/svg" width="274" height="537" viewBox="0 0 274 537">' +
+            '<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + P.bg1 + '"/><stop offset="1" stop-color="' + P.bg2 + '"/></linearGradient>' +
+            '<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + P.head1 + '"/><stop offset="1" stop-color="' + P.head2 + '"/></linearGradient></defs>' +
+            '<rect width="274" height="537" fill="url(#b)"/>' +
+            frame(274, 537) +
+            // nagłówek z nickiem
+            rect(4, 4, 266, 22, 3, 'url(#h)', P.headLine) +
+            '<line x1="20" y1="25.5" x2="254" y2="25.5" stroke="' + P.accent + '" stroke-opacity=".35"/>' +
+            // życie, doświadczenie, złoto
+            rect(12, 36, 130, 64, 4, P.box, P.boxLine) +
+            rect(19, 43, 118, 12, 2, P.slot, P.slotLine) + rect(19, 55, 118, 12, 2, P.slot, P.slotLine) +
+            rect(19, 77, 118, 16, 2, P.slot, P.slotLine) +
+            // siła / zręczność / intelekt
+            rect(146, 36, 122, 62, 4, P.box, P.boxLine) +
+            // atak, pancerz… (zakładki I–V na górze)
+            rect(146, 101, 122, 98, 4, P.box, P.boxLine) +
+            // przyciski
+            rect(146, 201, 122, 56, 4, P.box, P.boxLine) +
+            // ekwipunek
+            rect(12, 105, 130, 152, 4, P.box, P.boxLine);
+        [111, 147, 183, 219].forEach(y => [18, 55, 92].forEach(x => { s += slot(x, y); }));
+        // torby: siatka 7 × 6
+        s += rect(19, 261, 242, 208, 4, P.box, P.boxLine);
+        for (let j = 0; j < 6; j++) for (let i = 0; i < 7; i++) s += slot(25 + 33 * i, 266 + 33 * j);
+        // miejsca na torby
+        s += rect(19, 464, 242, 42, 4, P.box, P.boxLine);
+        [25, 58, 91, 223].forEach(x => { s += slot(x, 469); });
+        // dolny pasek
+        s += rect(4, 508, 266, 26, 3, 'url(#h)', P.headLine);
+        // napisy, które w grze są częścią obrazka panelu
+        const t = (x, y, txt, anchor) => '<text x="' + x + '" y="' + y + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + txt + '</text>';
+        s += '<g font-family="Arial,Helvetica,sans-serif" font-size="9" font-weight="bold" fill="' + P.label + '" letter-spacing=".3">' +
+            t(153, 58, 'SIŁA:') + t(153, 72, 'ZRĘCZNOŚĆ:') + t(153, 85, 'INTELEKT:') +
+            t(23, 89, 'złoto:') + '</g>';
+        s += '</svg>';
+        const svg = 'url("data:image/svg+xml,' + encodeURIComponent(s) + '")';
+
+        // statystyki: 5 zakładek (I, II, III, IV, muzyka) – obrazek 117 × 490, gra sama przesuwa go o 98 px na zakładkę
+        const TABS = [
+            ['ATAK:', 'PANCERZ:', 'SZYBKOŚĆ:', 'ODPORNOŚCI:'],
+            ['P. HONORU:', 'SMOCZE ŁUS.:', 'WYCZERPANIE:'],
+            ['KRYTYK:', 'MOC KRYTYKA:', 'K. MAGICZNY:', 'UNIK:', 'BLOK:'],
+            ['LECZENIE:', 'ABSORPCJA:', 'A. MAGICZNA:', 'ENERGIA:', 'MANA:'],
+            null // muzyka
+        ];
+        const NOTE = (x, y, col) => '<path transform="translate(' + x + ',' + y + ')" fill="' + col + '" d="M3 1.5 9 0v7.2a1.9 1.6 0 1 1-1-1.4V2.2L4 3v5.2a1.9 1.6 0 1 1-1-1.4z"/>';
+        let st = '<svg xmlns="http://www.w3.org/2000/svg" width="117" height="490" viewBox="0 0 117 490">';
+        TABS.forEach((labels, k) => {
+            const oy = k * 98;
+            ['I', 'II', 'III', 'IV', ''].forEach((n, i) => {
+                const x = 3 + i * 22, on = i === k;
+                st += rect(x, oy + 1, 21, 15, 2, on ? P.tabOn : P.slot, on ? P.accent : P.slotLine);
+                st += n ? '<text x="' + (x + 10.5) + '" y="' + (oy + 12) + '" text-anchor="middle" font-family="Georgia,serif" font-size="9" font-weight="bold" fill="' + (on ? P.accent : P.label) + '">' + n + '</text>'
+                    : NOTE(x + 5, oy + 3.5, on ? P.accent : P.label);
+            });
+            st += '<line x1="4" y1="' + (oy + 19.5) + '" x2="113" y2="' + (oy + 19.5) + '" stroke="' + P.boxLine + '"/>';
+            if (labels) {
+                st += '<g font-family="Arial,Helvetica,sans-serif" font-size="9" font-weight="bold" fill="' + P.label + '" letter-spacing=".3">';
+                labels.forEach((l, i) => { st += '<text x="5" y="' + (oy + 39 + i * 13) + '">' + l + '</text>'; });
+                st += '</g>';
+            } else {
+                // muzyka: drabinka głośności po prawej (suwak gry leży nad nią)
+                for (let i = 0; i < 12; i++) {
+                    const w = 4 + i, y = oy + 30 + i * 5;
+                    st += '<rect x="' + (112 - w) + '" y="' + y + '" width="' + w + '" height="2" rx="1" fill="' + (i < 12 ? P.frameLine : P.slotLine) + '" fill-opacity="' + (0.35 + i * 0.05) + '"/>';
+                }
+            }
+        });
+        st += '</svg>';
+        const statsSvg = 'url("data:image/svg+xml,' + encodeURIComponent(st) + '")';
+        const icon = svgTxt => 'url("data:image/svg+xml,' + encodeURIComponent(svgTxt) + '")';
+        const ICO_NEWS = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="' + P.accent + '" d="M4 4h13v14a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2zm15 4h2v10a1 1 0 0 1-2 0zM7 7v4h7V7zm0 6v1.6h7V13zm0 3v1.6h7V16z"/></svg>';
+        const ICO_ADDONS = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="' + P.accent + '" d="M10 3a2 2 0 0 1 2 2v1h4a1 1 0 0 1 1 1v4h1a2 2 0 1 1 0 4h-1v4a1 1 0 0 1-1 1h-4v-1a2 2 0 1 0-4 0v1H4a1 1 0 0 1-1-1v-4h1a2 2 0 1 0 0-4H3V7a1 1 0 0 1 1-1h4V5a2 2 0 0 1 2-2z"/></svg>';
+        // dolny pasek 512 × 25: segmenty
+        let b = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="25" viewBox="0 0 512 25">' +
+            '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + P.head1 + '"/><stop offset="1" stop-color="' + P.head2 + '"/></linearGradient></defs>' +
+            '<rect width="512" height="25" fill="url(#g)"/><line x1="0" y1=".5" x2="512" y2=".5" stroke="#000"/><line x1="0" y1="1.5" x2="512" y2="1.5" stroke="' + P.frameLine + '" stroke-opacity=".6"/>';
+        [[6, 23], [29, 58], [88, 321], [422, 59], [492, 16]].forEach(([x, w]) => { b += rect(x, 4, w, 21, 3, P.slot, P.slotLine); });
+        b += '</svg>';
+        const bottomSvg = 'url("data:image/svg+xml,' + encodeURIComponent(b) + '")';
+        // ta sama ramka 4 px dla czatu, mapy, dolnego paska i panelu – razem tworzą ramkę całej gry
+        // „schodki” pingu: 5 kresek, zapalone n pierwszych
+        const lag = (n, col) => icon('<svg xmlns="http://www.w3.org/2000/svg" width="11" height="15" viewBox="0 0 11 15">' +
+            [0, 1, 2, 3, 4].map(i => { const h = 3 + i * 3; return '<rect x="' + (i * 2.2) + '" y="' + (15 - h) + '" width="1.6" height="' + h + '" rx=".5" fill="' + (i < n ? col : '#3a3f45') + '"/>'; }).join('') + '</svg>');
+        // pas ramki 7 px: czarny brzeg, ciemny środek z lekkim gradientem, jasna linia i czarny brzeg od strony gry
+        const edge = side => {
+            const v = side === 'l' || side === 'r';
+            const stripes = ['#000', P.frameMid, P.head1, P.frameMid, P.frameMid, P.frameLine, '#000'];
+            const order = side === 'u' || side === 'l' ? stripes : stripes.slice().reverse();
+            const r = order.map((c, i) => v ? '<rect x="' + i + '" y="0" width="1" height="1" fill="' + c + '"/>' : '<rect x="0" y="' + i + '" width="1" height="1" fill="' + c + '"/>').join('');
+            return icon('<svg xmlns="http://www.w3.org/2000/svg" width="' + (v ? 7 : 1) + '" height="' + (v ? 1 : 7) + '" viewBox="0 0 ' + (v ? '7 1' : '1 7') + '" preserveAspectRatio="none" shape-rendering="crispEdges">' + r + '</svg>');
+        };
+        // okno przyjaciół i wrogów (512 × 512)
+        const frw = (() => {
+            let f = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">' +
+                '<defs><linearGradient id="fb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + P.bg1 + '"/><stop offset="1" stop-color="' + P.bg2 + '"/></linearGradient>' +
+                '<linearGradient id="fh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + P.head1 + '"/><stop offset="1" stop-color="' + P.head2 + '"/></linearGradient></defs>' +
+                '<rect width="512" height="512" fill="url(#fb)"/>' + frame(512, 512) +
+                rect(4, 4, 504, 30, 3, 'url(#fh)', P.headLine) +
+                '<line x1="256.5" y1="8" x2="256.5" y2="30" stroke="' + P.boxLine + '"/>' +
+                // listy: lekko zielona i lekko czerwona
+                rect(6, 37, 247, 431, 4, P.box, P.boxLine) + '<rect x="7" y="38" width="245" height="429" rx="3" fill="#3cc864" fill-opacity=".04"/>' +
+                rect(259, 37, 247, 431, 4, P.box, P.boxLine) + '<rect x="260" y="38" width="245" height="429" rx="3" fill="#e04848" fill-opacity=".05"/>' +
+                // pola dodawania
+                rect(6, 471, 247, 36, 4, P.box, P.boxLine) + rect(259, 471, 247, 36, 4, P.box, P.boxLine) +
+                '<g font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="bold" letter-spacing=".8">' +
+                '<text x="34" y="24" fill="#8fe0a2">PRZYJACIELE</text><text x="288" y="24" fill="#f09a92">NIEPRZYJACIELE</text></g>' +
+                // ikonki: dwie postacie (przyjaciele) i czaszka (wrogowie)
+                '<g fill="#8fe0a2"><circle cx="17" cy="14" r="3.2"/><path d="M11 24c0-4 2.6-6 6-6s6 2 6 6z"/><circle cx="24" cy="15" r="2.6" fill-opacity=".7"/><path d="M21 24c.4-3.3 2-4.8 4.6-4.8 2.7 0 4.4 1.7 4.4 4.8z" fill-opacity=".7"/></g>' +
+                '<g fill="#f09a92"><path d="M272 9c-4.5 0-7.5 3-7.5 7 0 2.4 1 3.8 2.3 4.7V24h10.4v-3.3c1.3-.9 2.3-2.3 2.3-4.7 0-4-3-7-7.5-7z"/>' +
+                '<circle cx="269" cy="16" r="1.7" fill="' + P.head2 + '"/><circle cx="275" cy="16" r="1.7" fill="' + P.head2 + '"/></g>';
+            return 'url("data:image/svg+xml,' + encodeURIComponent(f + '</svg>') + '")';
+        })();
+        // przyciski 22 × 22 przy postaciach: ikonka w kolorze, ciemne tło
+        const frBtn = (path, col) => icon('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22"><path fill="' + col + '" d="' + path + '"/></svg>');
+        const FR_ICO = {
+            del: frBtn('M7.2 6 11 9.8 14.8 6 16 7.2 12.2 11l3.8 3.8-1.2 1.2-3.8-3.8L7.2 16 6 14.8 9.8 11 6 7.2z', '#ff7a6e'),
+            chat: frBtn('M5 6h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-6l-3.5 3v-3H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z', P.accent),
+            party: frBtn('M10 5h2v5h5v2h-5v5h-2v-5H5v-2h5z', '#8fe0a2'),
+            up: frBtn('M11 5.5 16.5 12H13v4.5H9V12H5.5z', P.accent),
+            down: frBtn('M11 16.5 5.5 10H9V5.5h4V10h3.5z', P.accent),
+            add: frBtn('M10 5h2v5h5v2h-5v5h-2v-5H5v-2h5z', '#8fe0a2'),
+            addEn: frBtn('M10 5h2v5h5v2h-5v5h-2v-5H5v-2h5z', '#f09a92')
+        };
+        const BTN = 'background-color:transparent!important;border:1px solid ' + P.headLine + ';border-radius:4px;box-sizing:border-box;' +
+            'background-position:center!important;background-repeat:no-repeat!important;cursor:pointer;' +
+            'background-image:linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important;';
+        // okna boczne (klany, mapa świata) 274 × 512 i okno questów 404 × 450 – rysowane od zera
+        const winSvg = (w, h, title, draw) => {
+            let f = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">' +
+                '<defs><linearGradient id="wb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + P.bg1 + '"/><stop offset="1" stop-color="' + P.bg2 + '"/></linearGradient>' +
+                '<linearGradient id="wh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + P.head1 + '"/><stop offset="1" stop-color="' + P.head2 + '"/></linearGradient></defs>' +
+                '<rect width="' + w + '" height="' + h + '" fill="url(#wb)"/>' + frame(w, h) +
+                rect(4, 4, w - 8, 28, 3, 'url(#wh)', P.headLine) +
+                '<line x1="16" y1="31.5" x2="' + (w - 16) + '" y2="31.5" stroke="' + P.accent + '" stroke-opacity=".35"/>' +
+                '<text x="14" y="23" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="bold" letter-spacing="1" fill="' + P.accent + '">' + title + '</text>';
+            f += draw ? draw() : '';
+            return 'url("data:image/svg+xml,' + encodeURIComponent(f + '</svg>') + '")';
+        };
+        const rows = (x, y, w, n, texts) => {
+            let r = rect(x - 3, y - 3, w + 6, n * 34 + 6, 4, P.box, P.boxLine);
+            for (let i = 1; i < n; i++) r += '<line x1="' + (x + 6) + '" y1="' + (y + i * 34 + .5) + '" x2="' + (x + w - 6) + '" y2="' + (y + i * 34 + .5) + '" stroke="' + P.boxLine + '"/>';
+            (texts || []).forEach((t, i) => {
+                r += '<text x="' + (x + 13) + '" y="' + (y + i * 34 + 22) + '" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="bold" fill="' + (i === texts.length - 1 ? '#e7a39b' : '#d8d2c0') + '">' + t + '</text>';
+            });
+            return r;
+        };
+        const clanSvg = winSvg(274, 512, 'KLANY', () => rows(15, 40, 245, 12));
+        const mapSvg = winSvg(274, 512, 'MAPA ŚWIATA', () => rows(15, 40, 245, 3, ['Mapa całego Margonem', 'Mapa bieżącej lokacji', 'Zamknij']) +
+            rect(21, 155, 232, 287, 4, P.slot, P.slotLine) +
+            '<text x="21" y="468" font-family="Arial,Helvetica,sans-serif" font-size="10" font-weight="bold" letter-spacing=".5" fill="' + P.label + '">WYSZUKIWANIE LOKACJI:</text>');
+        const questSvg = winSvg(404, 450, 'TWOJE QUESTY', () => rect(12, 37, 384, 407, 4, P.box, P.boxLine));
+        const cfgSvg = winSvg(400, 660, 'KONFIGURACJA', () => rect(12, 36, 376, 564, 4, P.box, P.boxLine));
+        const CHK = (on) => icon('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">' +
+            '<rect x="2.5" y="2.5" width="17" height="17" rx="3" fill="' + P.slot + '" stroke="' + (on ? P.accent : P.slotLine) + '"/>' +
+            (on ? '<path d="M6 11.2 9.3 14.5 16 7.5" fill="none" stroke="' + P.accent + '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' : '') + '</svg>');
+        const BTN_TXT = BTN + 'display:flex!important;align-items:center;justify-content:center;font:bold 11px Arial,Helvetica,sans-serif;color:' + P.accent + ';text-shadow:0 1px 1px #000;';
+        const FRAME = 'inset 0 0 0 1px #000,inset 0 0 0 3px ' + P.frameMid + ',inset 0 0 0 4px ' + P.frameLine;
+        const flat = 'filter:grayscale(.85) brightness(1.05) contrast(1.05)';
+        return [
+            '#panel{background:' + svg + ' no-repeat!important}',
+            '#stats{background-image:' + statsSvg + '!important;background-repeat:no-repeat!important}',
+            // dodatkowe wiersze, które gra dopisuje tekstem (np. „Smocze Runy:”) – w tym samym stylu co podpisy z obrazka
+            '#stats .golden-text{color:' + P.label + '!important;font:bold 9px Arial,Helvetica,sans-serif!important;letter-spacing:.3px!important;' +
+                'text-transform:uppercase;text-shadow:none!important;padding-left:5px;box-sizing:border-box}',
+            // odtwarzacz muzyki (zakładka z nutą)
+            '#startbutton,#shufflebutton,#hdbutton{background:linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important;border:1px solid ' + P.headLine + '!important;' +
+                'border-radius:4px;box-sizing:border-box;display:flex!important;align-items:center;justify-content:center;gap:7px;cursor:pointer;' +
+                'font:bold 10px Arial,Helvetica,sans-serif;letter-spacing:.5px;color:' + P.accent + ';text-shadow:0 1px 1px #000;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px #000}',
+            '#startbutton:hover,#shufflebutton:hover,#hdbutton:hover{border-color:' + P.accent + '!important;filter:brightness(1.2)}',
+            '#startbutton::before{content:"▶  GRAJ"}',
+            '#startbutton.active::before{content:"❚❚  PAUZA"}',
+            '#startbutton.active{border-color:' + P.accent + '!important;box-shadow:0 0 6px rgba(200,178,122,.35)}',
+            '#shufflebutton::before{content:"LOSUJ"}',
+            '#hdbutton::before{content:"HD"}',
+            '#shufflebutton::after,#hdbutton::after{content:"";width:7px;height:7px;border-radius:50%;background:' + P.slot + ';box-shadow:inset 0 0 0 1px ' + P.slotLine + '}',
+            '#shufflebutton.active::after,#hdbutton.active::after{background:#5ef08a;box-shadow:0 0 5px #5ef08a}',
+            '#volumeSlider .marker{background:' + icon('<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25" viewBox="0 0 25 25"><path d="M3 12.5 11 7v11z" fill="' + P.accent + '" stroke="#000" stroke-width="1"/><rect x="11" y="11" width="11" height="3" rx="1.5" fill="' + P.accent + '" stroke="#000" stroke-width=".8"/></svg>') + ' no-repeat!important}',
+            '#nick{color:#f0e6cf!important;text-shadow:0 1px 2px #000!important}',
+            '#gold{color:#e8c869!important}',
+            '#base3,#stats{color:#d6d9dc!important}',
+            // przyciski panelu w szarościach NI
+            '#panel #b_quests,#panel #b_clans,#panel #b_recipes,#panel #b_config,#panel #b_map,#panel #b_skills,#panel #b_friends,#panel #b_matchmaking{' + flat + '}',
+            // przyciski na dole panelu: Premium, wyloguj, aktualności, dodatki – rysowane kodem
+            '#premiumbut,#logoutbut{background:linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important;border:1px solid ' + P.headLine + '!important;border-radius:4px!important;' +
+                'box-sizing:border-box!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px #000!important;display:flex!important;align-items:center;justify-content:center;' +
+                'font:bold 11px Arial,Helvetica,sans-serif!important;color:' + P.accent + '!important;text-shadow:0 1px 1px #000;cursor:pointer}',
+            '#premiumbut::before{content:"Premium"}',
+            '#logoutbut::before{content:"wyloguj";color:#e7a39b}',
+            '#premiumbut:hover,#logoutbut:hover{filter:brightness(1.25);border-color:' + P.accent + '!important}',
+            '#panel #b_news,#panel #b_addons{border-radius:4px!important;border:1px solid ' + P.headLine + '!important;box-sizing:border-box!important;filter:none!important;' +
+                'background:' + icon(ICO_NEWS) + ' center/14px no-repeat,linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#panel #b_addons{background:' + icon(ICO_ADDONS) + ' center/14px no-repeat,linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#panel #b_news:hover,#panel #b_addons:hover{border-color:' + P.accent + '!important;filter:brightness(1.2)!important}',
+            '#panel #b_news.notif{box-shadow:0 0 6px ' + P.accent + ',inset 0 0 4px ' + P.accent + '!important;border-color:' + P.accent + '!important}',
+            // czat
+            '#chat{background:linear-gradient(180deg,' + P.bg1 + ',' + P.bg2 + ')!important;box-shadow:inset 0 0 0 1px #000}',
+            '#chat.left{box-shadow:' + FRAME + '}',
+            '#chattabs{background:' + P.box + '!important;border-bottom:1px solid ' + P.boxLine + '}',
+            '#chattxt{color:#e6e2d6!important}',
+            // dolny pasek pod mapą
+            // dolny pasek pod mapą podzielony na segmenty: kolor mapy | czat | wiadomości | położenie | koniec
+            '#bottombar{background:' + bottomSvg + ' no-repeat!important}',
+            // kolor mapy: kwadrat z gradientem w kolorze trybu mapy (zielony / żółty / pomarańczowy / czerwony)
+            '#pvpmode{border-radius:3px!important;box-sizing:border-box;border:1px solid #000;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 0 1px ' + P.boxLine + ';' +
+                'background-image:linear-gradient(180deg,#8ff06a,#3a9d22 55%,#1f6510)!important}',
+            '#pvpmode[style*="-34px"]{background-image:linear-gradient(180deg,#ffe98a,#e0b31c 55%,#9a7406)!important}',
+            '#pvpmode[style*="-17px"]{background-image:linear-gradient(180deg,#ffc27a,#e07a1c 55%,#9a4806)!important}',
+            '#pvpmode[style*="0px 0px"]{background-image:linear-gradient(180deg,#ff8a80,#d32a22 55%,#8a0e0a)!important}',
+            '#pvpmode:hover{filter:brightness(1.15)}',
+            '#bchat{height:16px!important}',
+
+            // ping: własne „schodki” – im większe opóźnienie, tym wyższa kreska i cieplejszy kolor
+            '#lagmeter{width:11px!important;height:15px!important;margin:1px 0 0 -2px;background-position:0 0!important;background-repeat:no-repeat!important;' +
+                'background-image:' + lag(1, '#5ef08a') + '!important;filter:drop-shadow(0 0 2px rgba(94,240,138,.55))}',
+            '#lagmeter[style*="-17px"]{background-image:' + lag(2, '#b6f05e') + '!important;filter:drop-shadow(0 0 2px rgba(182,240,94,.5))}',
+            '#lagmeter[style*="-34px"]{background-image:' + lag(3, '#f0d85e') + '!important;filter:drop-shadow(0 0 2px rgba(240,216,94,.5))}',
+            '#lagmeter[style*="-51px"]{background-image:' + lag(4, '#f0a05e') + '!important;filter:drop-shadow(0 0 2px rgba(240,160,94,.55))}',
+            '#lagmeter[style*="-68px"],#lagmeter[style*="-85px"]{background-image:' + lag(5, '#ff5a4e') + '!important;animation:hmLagPulse 1s ease-in-out infinite}',
+            '@keyframes hmLagPulse{0%,100%{filter:drop-shadow(0 0 1px rgba(255,90,78,.5))}50%{filter:drop-shadow(0 0 4px rgba(255,90,78,1))}}',
+            // czat pod mapą: zakładki od góry do dołu, w ramce
+            '#chat:not(.left) #chattabs{top:1px!important;bottom:1px!important;left:1px!important;height:auto!important;width:85px!important;box-sizing:border-box;border-right:1px solid ' + P.boxLine + '}',
+            '#bchat{background:linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important;border:1px solid ' + P.headLine + ';border-radius:3px;box-sizing:border-box;' +
+                'display:flex!important;align-items:center;justify-content:center;font:bold 10px Arial,Helvetica,sans-serif;color:' + P.accent + ';text-shadow:0 1px 1px #000;filter:none!important}',
+            '#bchat::before{content:"Czat"}',
+            '#bchat:hover{border-color:' + P.accent + ';filter:brightness(1.2)!important}',
+            '#bottxt,#botloc{color:#d8d2c0!important}',
+            // ramka wokół mapy, czatu i panelu zamiast drewnianej
+            // ramka gry: te same elementy co drewniana ramka gry (7 px wokół mapy i panelu), tylko z naszym wyglądem
+            '#corners .border-u{content:' + edge('u') + '!important;width:799px!important;height:7px!important}',
+            '#corners .border-d{content:' + edge('d') + '!important;width:799px!important;height:7px!important}',
+            '#corners .border-l{content:' + edge('l') + '!important;width:7px!important;height:537px!important}',
+            '#corners .border-r{content:' + edge('r') + '!important;width:6px!important;height:537px!important}',
+            '#leorn1,#leorn2{display:none!important}',
+            '#corners .lt-hor,#corners .lt-ver,#corners .ld-hor,#corners .ld-ver,#corners .rt-hor,#corners .rt-ver,#corners .rd-hor,#corners .rd-ver{display:none!important}',
+            // ramka mapy rysowana do środka (nie wychodzi poza okno gry)
+            // przyjaciele i wrogowie
+            '#friends{background:' + frw + ' no-repeat!important;color:#e6e2d6!important}',
+            '#friends .frbox{border-bottom:1px solid ' + P.boxLine + ';margin:0 4px;border-radius:3px;transition:background .15s}',
+            '#friends .frbox:hover{background:rgba(255,255,255,.04)}',
+            '#friends .frbox b{color:#f0e6cf}',
+            '#friends .frchar{border-radius:4px;background-color:' + P.slot + ';box-shadow:inset 0 0 0 1px ' + P.slotLine + '}',
+            '#friends .frloc{color:' + P.accent + '!important}',
+            '#friends .delfr,#friends .delen,#friends .chatfr,#friends .frparty,#friends .frup,#friends .frdn,#fradd,#enadd{' + BTN + 'margin-left:2px}',
+            '#friends .delfr,#friends .delen{background-image:' + FR_ICO.del + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#friends .chatfr{background-image:' + FR_ICO.chat + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#friends .frparty{background-image:' + FR_ICO.party + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#friends .frup{background-image:' + FR_ICO.up + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#friends .frdn{background-image:' + FR_ICO.down + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#fradd{background-image:' + FR_ICO.add + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#enadd{background-image:' + FR_ICO.addEn + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#friends .delfr:hover,#friends .delen:hover,#friends .chatfr:hover,#friends .frparty:hover,#friends .frup:hover,#friends .frdn:hover,#fradd:hover,#enadd:hover{border-color:' + P.accent + ';filter:brightness(1.25)}',
+            '#frsort{' + BTN + 'display:flex;align-items:center;justify-content:center;font:bold 10px Arial,Helvetica,sans-serif;color:' + P.accent + ';text-shadow:0 1px 1px #000}',
+            '#frsort::before{content:"sortuj"}',
+            '#frsort:hover{border-color:' + P.accent + ';filter:brightness(1.25)}',
+            '#friends .frinp{background:' + P.slot + '!important;border:1px solid ' + P.slotLine + '!important;border-radius:4px;color:#e6e2d6!important;height:22px!important;box-sizing:border-box;padding:3px 6px!important;outline:none}',
+            '#friends .frinp:focus{border-color:' + P.accent + '!important}',
+            '#friends .closebut{' + BTN + 'background-image:' + FR_ICO.del + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#friends .closebut:hover{border-color:#ff7a6e;filter:brightness(1.2)}',
+            '#friends #myfriends::-webkit-scrollbar,#friends #myenemies::-webkit-scrollbar{width:8px}',
+            '#friends #myfriends::-webkit-scrollbar-thumb,#friends #myenemies::-webkit-scrollbar-thumb{background:' + P.frameLine + '!important;border-radius:4px;border:2px solid ' + P.box + '}',
+            // okna klanów, mapy świata i questów
+            '#clanmenu{background:' + clanSvg + ' no-repeat!important}',
+            '#mappanel{background:' + mapSvg + ' no-repeat!important}',
+            '#clanmenu ul.boxhover li,#mappanel ul.boxhover li{border-radius:3px;box-shadow:none!important}',
+            '#clanmenu ul.boxhover li:not(.disabled):hover,#mappanel ul.boxhover li:hover{background:rgba(200,178,122,.08)!important;box-shadow:inset 3px 0 0 ' + P.accent + '!important}',
+            '#clanmenu .gfont{color:#d8d2c0!important;font:bold 13px Arial,Helvetica,sans-serif!important;text-shadow:0 1px 1px #000!important;letter-spacing:.3px}',
+            '#clanmenu .gfont::before,#clanmenu .gfont::after{display:none!important}',
+            '#clanmenu li.disabled .gfont{color:#6d747b!important}',
+            '#create_new_clan{' + BTN_TXT + '}',
+            '#create_new_clan::before{content:"ZAŁÓŻ KLAN"}',
+            '#create_new_clan:hover{border-color:' + P.accent + ';filter:brightness(1.25)}',
+            '#maplist B{color:#d8d2c0!important;font-family:Arial,Helvetica,sans-serif!important;border-radius:3px}',
+            '#maplist B:hover{color:' + P.accent + '!important;background:rgba(255,255,255,.06)!important}',
+            '#mapfilter{background:' + P.slot + '!important;border:1px solid ' + P.slotLine + '!important;border-radius:4px;color:#e6e2d6!important;box-sizing:border-box;padding:2px 6px;outline:none}',
+            '#mapfilter:focus{border-color:' + P.accent + '!important}',
+            '#inmap,#inmap2wrapper{background:' + P.bg2 + '!important;box-shadow:inset 0 0 0 1px #000,inset 0 0 0 2px ' + P.frameLine + '}',
+            '#clanbox{background:linear-gradient(180deg,' + P.bg1 + ',' + P.bg2 + ')!important;color:#e6e2d6!important;box-shadow:' + 'inset 0 0 0 1px #000,inset 0 0 0 3px ' + P.frameMid + ',inset 0 0 0 4px ' + P.frameLine + '}',
+            '#clanbox table{border-collapse:collapse}',
+            '#clanbox td,#clanbox th{color:#e6e2d6!important;border-color:' + P.boxLine + '!important;background-color:transparent!important}',
+            '#clanbox .table-header,#clanbox th{background:linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important;color:' + P.accent + '!important;font-family:Arial,Helvetica,sans-serif!important;font-weight:bold}',
+            '#clanbox tr:nth-child(even) td{background-color:rgba(255,255,255,.03)!important}',
+            '#clanbox tr.hover:hover td{background-color:rgba(200,178,122,.08)!important}',
+            '#clanbox input,#clanbox textarea,#clanbox select{background:' + P.slot + '!important;border:1px solid ' + P.slotLine + '!important;border-radius:4px;color:#e6e2d6!important}',
+            '#clanbox .SI-button .left,#clanbox .SI-button .right,#clanmenu .SI-button .left,#clanmenu .SI-button .right{display:none!important}',
+            '#clanbox .SI-button .label,#clanmenu .SI-button .label{background:linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important;border:1px solid ' + P.headLine + ';border-radius:4px;box-sizing:border-box}',
+            '#clanbox .SI-button:hover .label,#clanmenu .SI-button:hover .label{border-color:' + P.accent + ';filter:brightness(1.2)}',
+            '#clanbox .SI-button .gfont,#clanmenu .SI-button .gfont{color:' + P.accent + '!important;font:bold 11px Arial,Helvetica,sans-serif!important;text-shadow:0 1px 1px #000!important}',
+            '#clanbox .SI-button .gfont::before,#clanbox .SI-button .gfont::after,#clanmenu .SI-button .gfont::before,#clanmenu .SI-button .gfont::after{display:none!important}',
+            '#clanbox .gfont{color:' + P.accent + '!important;text-shadow:0 1px 1px #000!important}',
+            '#clanbox .gfont::before,#clanbox .gfont::after{display:none!important}',
+            '#quest-window{background:' + questSvg + ' no-repeat!important;color:#e6e2d6!important}',
+            '#quest-window .quest-window-close-but{' + BTN + 'background-image:' + FR_ICO.del + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important;top:7px!important;margin-top:0!important}',
+            '#quest-window .quest-window-close-but:hover{border-color:#ff7a6e;filter:brightness(1.2)}',
+            '#quest-window .one-new-quests{background:none!important;border-bottom:1px solid ' + P.boxLine + ';padding:6px 8px 8px!important;margin:0 4px 6px!important}',
+            '#quest-window .quest-name{color:#f0e6cf!important}',
+            '#quest-window .quest-level{color:' + P.accent + '!important}',
+            '#quest-window .quest-description{color:#7fd88f!important}',
+            '#quest-window .one-quest-mission.mission-type-2 .text-wrapper,#quest-window .one-quest-mission.mission-type-3 .text-wrapper,' +
+                '#quest-window .one-quest-mission.mission-type-4 .text-wrapper,#quest-window .one-quest-mission.mission-type-5 .text-wrapper{color:#f08a7e!important}',
+            '#quest-window ::-webkit-scrollbar{width:8px}',
+            '#quest-window ::-webkit-scrollbar-thumb{background:' + P.frameLine + ';border-radius:4px;border:2px solid ' + P.box + '}',
+            '#config{background:' + cfgSvg + ' no-repeat!important}',
+            '#config .conf-title{background:none!important}',
+            '#config .close-but{' + BTN + 'background-image:' + FR_ICO.del + ',linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important;top:7px!important;right:auto!important;left:370px!important}',
+            '#config .close-but:hover{border-color:#ff7a6e;filter:brightness(1.2)}',
+            '#cfg_options .server-opt,#cfg_options .option-description{font-family:Arial,Helvetica,sans-serif!important;font-size:12px!important;color:#d8d2c0!important}',
+            '#cfg_options .server-opt:hover{color:#fff!important}',
+            '#cfg_options .server-opt::before{background:' + CHK(false) + ' no-repeat!important}',
+            '#cfg_options .server-opt.active::before{background:' + CHK(true) + ' no-repeat!important}',
+            '#cfg_options .option-description{color:' + P.label + '!important;font-weight:bold;padding-left:4px}',
+            '#cfg_options select{background:' + P.slot + '!important;color:#e6e2d6!important;border:1px solid ' + P.slotLine + '!important;border-radius:3px;font:12px Arial,Helvetica,sans-serif!important}',
+            '#config .changeClient{' + BTN_TXT + 'background-image:linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
+            '#config .changeClient::before{content:"NOWY INTERFEJS"}',
+            '#config .changeClient:hover{border-color:' + P.accent + ';filter:brightness(1.2)}',
+            '#base::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:380;box-shadow:inset 0 0 0 1px #000}'
+        ].join('\n');
+    }
+    const HM_THEMES = [
+        { id: '', name: 'Wygląd gry', author: 'Margonem', desc: 'Zwykły wygląd starego interfejsu, bez zmian.', sw: ['#1f4a1f', '#6b5a3a', '#c9a96a'] },
+        { id: 'ni-dark', name: 'NI Ciemny', author: 'Haju', desc: 'Ciemny, grafitowy wygląd w stylu nowego interfejsu: panel postaci, czat, dolny pasek i ramka gry.',
+            sw: ['#1d2024', '#3a3f45', '#c8b27a'], css: () => hmThemeNiDark() },
+        { id: 'haju-green', name: 'Haju Zielony', author: 'Haju', desc: 'Ten sam układ co NI Ciemny, w zielonych kolorach menedżera dodatków.',
+            sw: ['#0f1c13', '#2f7a3e', '#9dff9f'], css: () => hmThemeNiDark({
+                bg1: '#101d14', bg2: '#0a120c', box: '#122318', boxLine: '#2a5a35', slot: '#08110b', slotLine: '#1f4429',
+                slotHi: 'rgba(120,255,150,.06)', head1: '#1c3a24', head2: '#10241a', headLine: '#2f7a3e', accent: '#7ef08f',
+                label: '#8fc79a', tabOn: '#173a22', frameMid: '#143020', frameLine: '#3f8f52'
+            }) }
+    ];
+    let hmThemeEl = null;
+    function applyTheme() {
+        const t = HM_THEMES.find(x => x.id === (hm.theme || '')) || HM_THEMES[0];
+        if (!hmThemeEl) { hmThemeEl = document.createElement('style'); hmThemeEl.id = 'hm-theme'; }
+        // okno konfiguracji gry trochę dłuższe na dole – we wszystkich motywach, także w wyglądzie gry
+        const base = '#config{height:660px!important}\n#config .changeClient{top:612px!important}\n';
+        hmThemeEl.textContent = base + (t.css ? t.css() : '');
+        if (!hmThemeEl.isConnected) (document.head || document.documentElement).appendChild(hmThemeEl);
+    }
+    applyTheme();
     const hmSave = () => { try { localStorage.setItem(HM_KEY, JSON.stringify(hm)); } catch (e) { /* nic */ } };
 
     // ---------- uruchamianie dodatków ----------
@@ -5594,6 +5955,18 @@
 .hm-sel:focus,.hm-num:focus{border-color:#43d465}
 .hm-num{width:90px}
 .hm-keys{flex-wrap:wrap}
+.hm-themes{display:flex;flex-direction:column;gap:8px}
+.hm-theme{position:relative;display:flex;gap:12px;align-items:center;padding:10px 34px 10px 10px;border-radius:10px;border:1px solid #1d3824;background:rgba(8,18,11,.6);cursor:pointer}
+.hm-theme:hover{border-color:#2f7a3e}
+.hm-theme.on{border-color:#43d465;box-shadow:0 0 8px rgba(67,212,101,.25);background:rgba(25,70,35,.5)}
+.hm-theme.on .hm-char-chk{background:#43d465;border-color:#9dff9f;box-shadow:0 0 6px #43d465}
+.hm-theme.on .hm-char-chk::after{content:"";position:absolute;left:4px;top:1px;width:3px;height:7px;border:solid #06200c;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.hm-tsw{display:flex;flex:none;border-radius:8px;overflow:hidden;border:1px solid #000;box-shadow:0 0 0 1px #2a4a31}
+.hm-tsw i{width:16px;height:40px}
+.hm-tinfo{display:flex;flex-direction:column;min-width:0}
+.hm-tinfo b{color:#d9f2dc;font-size:13px}
+.hm-tinfo small{font-size:10px!important;color:#7fbf8a!important;margin:1px 0 3px!important}
+.hm-tinfo p{margin:0;font-size:11px;color:#9fc3a5;line-height:1.35}
 .hm-chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;width:100%;margin-top:6px}
 .hm-char{position:relative;display:flex;align-items:center;gap:8px;padding:5px 28px 5px 6px;border-radius:9px;border:1px solid #1d3824;background:rgba(8,18,11,.6);cursor:pointer}
 .hm-char:hover{border-color:#2f7a3e}
@@ -5812,7 +6185,7 @@ body .mt-quick small{color:#8fd39a!important}
             '<div id="hm-head"><span class="hm-logo">' + HM_FLAME_SVG + '</span><span class="hm-title">Menedżer dodatków</span>' +
             '<span class="hm-close" title="Zamknij">✕</span></div>' +
             '<div id="hm-main"><div id="hm-nav">' +
-            '<button data-tab="addons">Dodatki</button><button data-tab="settings">Ustawienia</button></div>' +
+            '<button data-tab="addons">Dodatki</button><button data-tab="themes">Motywy</button><button data-tab="settings">Ustawienia</button></div>' +
             '<div id="hm-body"></div></div>';
         document.body.appendChild(win);
         win.addEventListener('mousedown', e => e.stopPropagation());
@@ -5865,6 +6238,7 @@ body .mt-quick small{color:#8fd39a!important}
         body.scrollTop = 0;
         if (addonView) return renderAddonSettings(body, addonView);
         if (hm.tab === 'settings') return renderSettings(body);
+        if (hm.tab === 'themes') return renderThemes(body);
         body.innerHTML =
             '<input id="hm-search" type="text" placeholder="Szukaj dodatków…">' +
             '<div class="hm-note"><span>Wyłączenie dodatku zadziała po odświeżeniu gry.</span><button class="hm-reload">Odśwież teraz</button></div>' +
@@ -6348,6 +6722,25 @@ body .mt-quick small{color:#8fd39a!important}
             }));
             r.c.appendChild(k);
         }).catch(() => { box.innerHTML = ''; box.appendChild(el('div', 'hm-empty', 'Nie udało się wczytać listy postaci – odśwież grę i spróbuj ponownie.')); });
+    }
+
+    function renderThemes(body) {
+        body.innerHTML = '';
+        const wrap = el('div', 'hm-set');
+        body.appendChild(wrap);
+        wrap.appendChild(el('div', 'hm-note', '<span>Motyw zmienia wygląd panelu postaci, czatu, dolnego paska i ramki gry. Działa od razu.</span>'));
+        const grid = el('div', 'hm-themes');
+        const paint = () => grid.querySelectorAll('.hm-theme').forEach(c => c.classList.toggle('on', c.dataset.id === (hm.theme || '')));
+        HM_THEMES.forEach(t => {
+            const c = el('div', 'hm-theme');
+            c.dataset.id = t.id;
+            c.innerHTML = '<div class="hm-tsw">' + t.sw.map(col => '<i style="background:' + col + '"></i>').join('') + '</div>' +
+                '<div class="hm-tinfo"><b>' + hmEsc(t.name) + '</b><small>Autor: ' + hmEsc(t.author) + '</small><p>' + hmEsc(t.desc) + '</p></div><span class="hm-char-chk"></span>';
+            c.addEventListener('click', () => { hm.theme = t.id; hmSave(); applyTheme(); paint(); });
+            grid.appendChild(c);
+        });
+        wrap.appendChild(grid);
+        paint();
     }
 
     function renderSettings(body) {

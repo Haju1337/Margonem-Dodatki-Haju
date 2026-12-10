@@ -24,6 +24,16 @@ Po instalacji Tampermonkey sam pobiera nowe wersje z tego repozytorium.
 
 ![Ustawienia dodatku w menedżerze](docs/ustawienia.png)
 
+## Motywy
+
+Zakładka **Motywy** w menedżerze zmienia wygląd całego okna gry – jednym kliknięciem, bez wpisywania własnego CSS:
+
+- **Wygląd gry** – oryginalny wygląd Margonem.
+- **NI Ciemny** – ciemny, nowoczesny wygląd w stylu nowego interfejsu.
+- **Haju Zielony** – ten sam styl w zielonej kolorystyce menedżera dodatków.
+
+Motywy obejmują ramkę gry, panel postaci (zakładki statystyk i odtwarzacz muzyki), dolny pasek z czatem, listę przyjaciół i wrogów, okna zadań, klanów i mapy świata oraz okno konfiguracji. Wszystkie są w całości autorskie (Haju) – rysowane kodem (SVG + CSS), bez cudzych grafik.
+
 ## Dodatki
 
 | Dodatek | Co robi |
