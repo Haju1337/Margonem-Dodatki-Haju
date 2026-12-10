@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.0.4
+// @version      1.0.5
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -159,6 +159,7 @@
                 function injectCss() {
                     if (document.getElementById('peq-css')) return;
                     const css = `
+            #tip{z-index:2147483000!important} /* dymek przedmiotu gry zawsze nad oknem EQ */
             .peq-win{position:fixed;width:178px;padding:1px;border-radius:14px;user-select:none;color:#d9f2dc;
              font:12px/1.3 "Segoe UI",Tahoma,Arial,sans-serif;
              background:linear-gradient(135deg,#2f7a3e,#0e2a16 35%,#43d465 50%,#0e2a16 65%,#2f7a3e) 0 0/300% 300%;
@@ -4581,7 +4582,7 @@
     // ===================== Menedżer dodatków =====================
     const HM_KEY = 'hmenedzer_v1';
     // Numer wersji wstawiany automatycznie przy budowaniu pliku – z nagłówka @version.
-    const HM_VERSION = '1.0.4';
+    const HM_VERSION = '1.0.5';
     const HM_REPO = 'https://github.com/Haju1337/Margonem-Dodatki-Haju';
     const HM_ICON_DEFAULT = { x: 12, y: 140 };
 

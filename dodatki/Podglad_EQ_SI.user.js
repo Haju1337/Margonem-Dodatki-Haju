@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Podgląd EQ (SI)
 // @author       Haju
-// @version      1.1.0
+// @version      1.1.1
 // @description  Dodaje opcję "Pokaż EQ" w menu innego gracza (mapa i walka) i otwiera okienko z jego ekwipunkiem.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -146,6 +146,7 @@
     function injectCss() {
         if (document.getElementById('peq-css')) return;
         const css = `
+#tip{z-index:2147483000!important} /* dymek przedmiotu gry zawsze nad oknem EQ */
 .peq-win{position:fixed;width:178px;padding:1px;border-radius:14px;user-select:none;color:#d9f2dc;
  font:12px/1.3 "Segoe UI",Tahoma,Arial,sans-serif;
  background:linear-gradient(135deg,#2f7a3e,#0e2a16 35%,#43d465 50%,#0e2a16 65%,#2f7a3e) 0 0/300% 300%;
