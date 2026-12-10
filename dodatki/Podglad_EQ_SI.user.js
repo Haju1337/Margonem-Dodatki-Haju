@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Podgląd EQ (SI)
 // @author       Haju
-// @version      1.1.1
-// @description  Dodaje opcję "Pokaż EQ" w menu innego gracza (mapa i walka) i otwiera okienko z jego ekwipunkiem.
+// @version      1.2.0
+// @description  Dodaje opcję "Pokaż EQ" w menu innego gracza (mapa i walka) i otwiera okienko z jego ekwipunkiem. Zastępuje też „Pokaż ekwipunek” z innych dodatków (np. lista graczy, minimapa).
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
 // @exclude      https://www.margonem.pl/*
@@ -332,6 +332,45 @@
         return el.closest('.other, .troop');
     }
 
+    // Inne dodatki (np. lista graczy z Gargonem) mają własną opcję „Pokaż ekwipunek”.
+    // Podmieniamy ją na nasze okno – szukamy gracza po nicku z wiersza listy.
+    const FOREIGN_EQ = /^poka[żz] (ekwipunek|eq)$/i;
+    function nickFromEvent(e) {
+        const el = e && (e.currentTarget && e.currentTarget.nodeType === 1 ? e.currentTarget : e.target);
+        if (!el || !el.closest) return '';
+        // lista graczy (Gargonem)
+        const row = el.closest('.gargonem-otherlist-other');
+        if (row) {
+            const left = row.querySelector('.gargonem-otherlist-left');
+            return left ? (left.textContent || '').trim() : '';
+        }
+        // minimapa i inne elementy z dymkiem – nick jest w <b>…</b> dymka
+        const tipEl = el.closest('[tip]');
+        const m = tipEl && /<b>([^<]+)<\/b>/i.exec(tipEl.getAttribute('tip') || '');
+        if (m) {
+            const ta = document.createElement('textarea'); // zamiana &amp; itp. na znaki
+            ta.innerHTML = m[1];
+            return ta.value.trim();
+        }
+        return (el.textContent || '').trim();
+    }
+    function otherIdByNick(nick) {
+        const o = window.g && window.g.other;
+        if (!nick || !o) return 0;
+        for (const id in o) if (o[id] && o[id].nick === nick) return +id;
+        return 0;
+    }
+    function replaceForeignEq(e, menu) {
+        const i = menu.findIndex(m => m && m[0] !== LABEL && FOREIGN_EQ.test(String(m[0]).trim()));
+        if (i < 0) return;
+        const t = findTarget(e);
+        let id = t && t.classList.contains('other') ? parseInt((t.id || '').replace('other', ''), 10) : 0;
+        if (!id) id = otherIdByNick(nickFromEvent(e));
+        if (!id || !window.g.other[id]) return; // gracza nie ma na mapie – zostawiamy opcję tamtego dodatku
+        if (menu.some(m => m && m[0] === LABEL)) menu.splice(i, 1);
+        else menu[i] = [LABEL, 'window.PodgladEQ.fromOther(' + id + ')'];
+    }
+
     function hookMenu() {
         const orig = window.showMenu;
         if (typeof orig !== 'function' || orig.__peq) return false;
@@ -339,6 +378,7 @@
         const wrapped = function (e, menu) {
             try {
                 const t = findTarget(e);
+                if (Array.isArray(menu)) replaceForeignEq(e, menu);
                 if (t && Array.isArray(menu) && !menu.some(m => m && m[0] === LABEL)) {
                     const domId = t.id || '';
                     if (t.classList.contains('other')) {

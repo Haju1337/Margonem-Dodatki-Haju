@@ -28,7 +28,7 @@ Po instalacji Tampermonkey sam pobiera nowe wersje z tego repozytorium.
 
 | Dodatek | Co robi |
 |---|---|
-| **Podgląd EQ** | Opcja „Pokaż EQ” w menu gracza (mapa i walka): okienko z ekwipunkiem, dymkami przedmiotów i sumą statystyk. |
+| **Podgląd EQ** | Opcja „Pokaż EQ” w menu gracza (mapa i walka): okienko z ekwipunkiem, dymkami przedmiotów i sumą statystyk. Zastępuje też „Pokaż ekwipunek” z innych dodatków (np. lista graczy, minimapa). |
 | **Szukaj profilu** | Opcja „Wyszukaj profil” w menu gracza – otwiera jego profil na stronie Margonem. |
 | **Menu z daleka** | Menu innego gracza prawym przyciskiem bez podchodzenia: zaproszenie do drużyny, przyjaciele, wrogowie. |
 | **Jedna konfiguracja** | Zapamiętuje ustawienia gry i nakłada je na każdą postać w tej przeglądarce. |
@@ -42,7 +42,7 @@ Po instalacji Tampermonkey sam pobiera nowe wersje z tego repozytorium.
 | **Lepszy czat** | Własne kolory kanałów, mniejsze karty czatu, ukrywanie kart i wybór wiadomości na czacie ogólnym. |
 | **Ile expa** | Po walce pokazuje zdobyte doświadczenie także w procentach poziomu; żółte komunikaty wyżej. |
 | **Procenty na paskach** | Procent życia i doświadczenia wypisany na paskach HP i EXP. |
-| **Ostatnia walka** | PPM na ikonie koloru mapy (obok czatu) otwiera ponownie okno ostatniej walki. |
+| **Ostatnia walka** | PPM na ikonie koloru mapy (obok czatu) otwiera okno ostatniej walki – także po odświeżeniu gry (np. po śmierci). Kolory obrażeń i przycisk kopiowania zapisu. |
 | **Usuwanie reklamy NI** | Usuwa z ekranu gry reklamę nowego interfejsu. |
 | **New Depo** | Depozyt: zamiana miejscami, łączenie stosów, sortowanie, wyszukiwanie we wszystkich zakładkach, zaznaczanie i przenoszenie grup, przydziały zakładek (np. zakładka tylko na błogosławieństwa). |
 

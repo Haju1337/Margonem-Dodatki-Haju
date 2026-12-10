@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Atak klawiszem (SI)
 // @author       Haju
-// @version      1.2.0
+// @version      1.2.1
 // @description  Atak na potwora stojącego obok postaci jednym klawiszem: walka szybka albo turowa.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -83,7 +83,8 @@
     function attack(turnBased) {
         const m = adjacentMonster();
         if (!m) return;
-        W._g('fight&a=attack&' + (turnBased ? 'manual=1' : 'ff=1') + '&id=-' + m.id);
+        // walka szybka: ff=1; turowa: zwykły atak bez dodatkowych parametrów (gra nie zna już „manual”)
+        W._g('fight&a=attack' + (turnBased ? '' : '&ff=1') + '&id=-' + m.id);
         if (cfg.quiet || typeof W.message !== 'function') return;
         // poziom „elastyczny” (dopasowany do postaci) – tak jak pokazuje go gra
         const lvl = m.n.elasticLevelFactor ? W.hero.lvl + m.n.elasticLevelFactor : m.n.lvl;
