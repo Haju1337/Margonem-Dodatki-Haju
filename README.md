@@ -32,9 +32,9 @@ Po instalacji Tampermonkey sam pobiera nowe wersje z tego repozytorium.
 | **Szukaj profilu** | Opcja „Wyszukaj profil” w menu gracza – otwiera jego profil na stronie Margonem. |
 | **Menu z daleka** | Menu innego gracza prawym przyciskiem bez podchodzenia: zaproszenie do drużyny, przyjaciele, wrogowie. |
 | **Jedna konfiguracja** | Zapamiętuje ustawienia gry i nakłada je na każdą postać w tej przeglądarce. |
-| **Menedżer toreb** | Wyszukiwanie, sortowanie (także każdej torby osobno), łączenie stosów, usuwanie przeterminowanych przedmiotów, szybkie wyszukiwanie pod własnym skrótem. |
+| **Menedżer toreb** | Wyszukiwanie, sortowanie (także każdej torby osobno), łączenie stosów, usuwanie przeterminowanych przedmiotów, szybkie wyszukiwanie pod własnym skrótem. Sortownik: szybki podział toreb na teleporty, teleporty Czerwonego Smoka, leczące, błogosławieństwa i akcje, z własnym skrótem. |
 | **Fluid SI NG** | Płynny ruch postaci, kamery, innych graczy i chowańców oraz łagodny teleport. |
-| **Ramki NI na SI** | Ramki przedmiotów i dymki przedmiotów w stylu nowego interfejsu. |
+| **Ramki NI na SI** | Ramki przedmiotów i dymki przedmiotów w stylu nowego interfejsu: 7 stylów ramek, nakładki poziomu ulepszenia, własne obrazki oraz stare ramki SI od graczy (z podpisami autorów) – wszystko do wyboru w ustawieniach. |
 | **Szukaj na aukcji** | Upuść przedmiot na pole, aby znaleźć takie same na aukcji; PPM – przedmioty na Twój poziom i profesję. |
 | **Super Sprzedawca** | W sklepie przyciski 1, 2, 3 wrzucają do sprzedaży całą torbę poza chronionymi rodzajami przedmiotów. |
 | **Atak klawiszem** | Atak na potwora stojącego obok: walka szybka (domyślnie E) albo turowa (domyślnie R). |

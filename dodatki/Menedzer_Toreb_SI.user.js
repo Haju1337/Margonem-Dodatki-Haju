@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Menedżer toreb (SI)
 // @author       Haju
-// @version      1.5.0
-// @description  Wyszukiwanie, sortowanie, łączenie stosów i czyszczenie toreb na SI.
+// @version      1.6.0
+// @description  Wyszukiwanie, sortowanie, łączenie stosów i czyszczenie toreb na SI. Sortownik: szybki podział na teleporty, mikstury, błogosławieństwa itd.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
 // @exclude      https://www.margonem.pl/*
@@ -371,8 +371,12 @@
             '<label>Skrót do wyszukiwania</label>' +
             '<div class="mt-hk"><button class="mt-hk-set" title="Kliknij i naciśnij klawisz lub kombinację">brak</button>' +
             '<button class="mt-hk-clear" title="Usuń skrót">✕</button></div>' +
+            '<label>Skrót do sortownika</label>' +
+            '<div class="mt-hk"><button class="mt-hk-set mt-shk-set" title="Kliknij i naciśnij klawisz lub kombinację">brak</button>' +
+            '<button class="mt-hk-clear mt-shk-clear" title="Usuń skrót">✕</button></div>' +
             '<button class="mt-ok mt-sort"><i class="mt-i">⇅</i>Sortuj torby</button>' +
             '<button class="mt-ok mt-merge"><i class="mt-i">⧉</i>Złącz przedmioty</button>' +
+            '<button class="mt-ok mt-sorter-btn"><i class="mt-i">▦</i>Sortownik</button>' +
             '<button class="mt-danger mt-clean"><i class="mt-i">✕</i>Usuń przeterminowane</button>' +
             '</div>';
 
@@ -397,23 +401,51 @@
         input.addEventListener('keyup', e => e.stopPropagation());
 
         // ----- skrót klawiszowy -----
-        const hkBtn = win.querySelector('.mt-hk-set');
-        let recording = false;
-        const showHk = () => { hkBtn.textContent = recording ? 'naciśnij klawisz…' : hotkeyLabel(cfg.hotkey); hkBtn.classList.toggle('mt-rec', recording); };
+        // recording: null albo nazwa ustawienia, które nagrywamy ('hotkey' – wyszukiwanie, 'sorterHotkey' – sortownik)
+        const hkBtn = win.querySelector('.mt-hk-set:not(.mt-shk-set)');
+        const shkBtn = win.querySelector('.mt-shk-set');
+        let recording = null;
+        const showHk = () => {
+            hkBtn.textContent = recording === 'hotkey' ? 'naciśnij klawisz…' : hotkeyLabel(cfg.hotkey);
+            hkBtn.classList.toggle('mt-rec', recording === 'hotkey');
+            shkBtn.textContent = recording === 'sorterHotkey' ? 'naciśnij klawisz…' : hotkeyLabel(cfg.sorterHotkey);
+            shkBtn.classList.toggle('mt-rec', recording === 'sorterHotkey');
+        };
         showHk();
-        hkBtn.addEventListener('click', () => { recording = true; showHk(); });
-        win.querySelector('.mt-hk-clear').addEventListener('click', () => { recording = false; cfg.hotkey = null; save(); showHk(); });
+        hkBtn.addEventListener('click', () => { recording = 'hotkey'; showHk(); });
+        shkBtn.addEventListener('click', () => { recording = 'sorterHotkey'; showHk(); });
+        win.querySelector('.mt-hk-clear:not(.mt-shk-clear)').addEventListener('click', () => { recording = null; cfg.hotkey = null; save(); showHk(); });
+        win.querySelector('.mt-shk-clear').addEventListener('click', () => { recording = null; cfg.sorterHotkey = null; save(); showHk(); });
 
         window.addEventListener('keydown', e => {
             if (recording) {
                 e.preventDefault();
                 e.stopPropagation();
-                if (e.code === 'Escape') { recording = false; showHk(); return; }
+                if (e.code === 'Escape') { recording = null; showHk(); return; }
                 if (['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(e.code)) return;
-                cfg.hotkey = { code: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey };
-                recording = false;
+                cfg[recording] = { code: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey };
+                recording = null;
                 save();
                 showHk();
+                return;
+            }
+            // ----- skrót sortownika (te same zasady co skrót wyszukiwania) -----
+            if (hotkeyMatches(e, cfg.sorterHotkey)) {
+                const sOpen = !!sorter && sorter.style.display === 'block';
+                const sInput = sOpen ? sorter.querySelector('.mts-search input') : null;
+                if (sOpen && hotkeyCanClose(cfg.sorterHotkey) && (e.target === sInput || !isTyping(e.target))) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSorterOpen(false);
+                    return;
+                }
+                if (isTyping(e.target)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setSorterOpen(true);
+                const inp = sorter.querySelector('.mts-search input');
+                inp.focus();
+                inp.select();
                 return;
             }
             if (!hotkeyMatches(e)) return;
@@ -481,6 +513,7 @@
         win.querySelector('.mt-sort').addEventListener('click', () => sortBags());
         win.querySelector('.mt-merge').addEventListener('click', () => mergeStacks());
         win.querySelector('.mt-clean').addEventListener('click', () => askDestroy(isExpired, 'Przeterminowane przedmioty'));
+        win.querySelector('.mt-sorter-btn').addEventListener('click', () => setSorterOpen(!(sorter && sorter.style.display === 'block')));
 
         const setOpen = open => {
             cfg.open = open;
@@ -515,6 +548,232 @@
         });
     }
 
+    // ---------- Sortownik: szybki podział toreb na teleporty, mikstury, błogosławieństwa… ----------
+    // Kategorie jak w Sortowniku na nowym interfejsie gry.
+    const IMG = 'https://micc.garmory-cdn.cloud/obrazki/itemy/';
+    const RARITY_COLOR = { common: '#6f8a75', unique: '#f3d34a', heroic: '#4f8dff', upgraded: '#ff59af', legendary: '#ff7a3d', artefact: '#e84646' };
+    const SVG_FIGHT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 4l11 11M20 4L9 15M13 17l4-4M11 17l-4-4M16 16l3.5 3.5M8 16l-3.5 3.5"/></svg>';
+    const SVG_ACT = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 7h-2.2A3 3 0 0 0 12 4.4 3 3 0 0 0 6.2 7H4a1 1 0 0 0-1 1v3h18V8a1 1 0 0 0-1-1zM9 5.5a1.5 1.5 0 0 1 1.5 1.5H9a.8.8 0 0 1 0-1.5zm6 1.5h-1.5A1.5 1.5 0 0 1 15 5.5a.8.8 0 0 1 0 1.5zM4 12h7v9H5a1 1 0 0 1-1-1zm9 0h7v8a1 1 0 0 1-1 1h-6z"/></svg>';
+    const isFightAction = a => a === 'flee' || /^fightperheal,\d+$/.test(a || '');
+    const FILTERS = [
+        { k: 'all', label: 'Wszystkie', name: 'Wszystkie przedmioty z toreb', icon: 'bag/toolsbag.gif', test: () => true },
+        { k: 'teleports', label: 'Teleporty', name: 'Teleporty z określonym miejscem teleportacji', icon: 'pap/pap381.gif', test: (it, s) => 'teleport' in s },
+        { k: 'kcs', label: 'Teleporty Czerwonego Smoka', name: 'Teleporty Czerwonego Smoka', icon: 'pp/zwoj_czerw_smoka.gif', test: (it, s) => 'custom_teleport' in s },
+        { k: 'potions', label: 'Leczące', name: 'Leczące', icon: 'pot/mix64.gif',
+            test: (it, s) => +it.cl === 21 && ((+s.leczy || 0) >= 150 || 'perheal' in s || 'fullheal' in s) },
+        { k: 'bless', label: 'Błogosławieństwa', name: 'Błogosławieństwa', icon: 'ble/blo73.gif', test: it => +it.cl === 25 },
+        { k: 'combat', label: 'Akcje walki', name: 'Wywołanie akcji walki (np. ucieczka z walki)', svg: SVG_FIGHT,
+            test: (it, s) => 'battlestats' in s || isFightAction(s.action) },
+        { k: 'activation', label: 'Akcje i skrzynki', name: 'Wywołanie akcji (np. aukcji, depozytu, sklepu), skrzynki i inne do otwarcia', svg: SVG_ACT,
+            test: (it, s) => ['revive', 'runes', 'creditsbon', 'lootbox', 'lootbox2', 'gold'].some(k => k in s) || ('action' in s && !isFightAction(s.action)) }
+    ];
+    if (!cfg.sorter) cfg.sorter = { open: false, x: 320, y: 140, tab: 'teleports' };
+    if (cfg.sorterHotkey === undefined) cfg.sorterHotkey = null;
+
+    function expiredStats(s) { return s.expires && +s.expires < Date.now() / 1000; }
+    // Przedmioty z toreb (bez założonych) pogrupowane jak w grze: te same przedmioty w jednym polu z sumą sztuk.
+    function sorterGroups(f, q) {
+        const list = [];
+        allItems().forEach(it => {
+            if (+it.st !== 0) return;
+            const s = stats(it);
+            if (f.k !== 'all' && expiredStats(s)) return;
+            if (!f.test(it, s)) return;
+            if (q) {
+                const hay = (it.name + ' ' + (s.teleport || '') + ' ' + (s.custom_teleport || '') + ' ' + (s.opis || '')).toLowerCase();
+                if (hay.indexOf(q) < 0) return;
+            }
+            list.push({ it, s });
+        });
+        const groups = [];
+        const byKey = {};
+        list.sort((a, b) => (+a.it.cl - +b.it.cl) || (+a.it.tpl - +b.it.tpl) || (+a.it.id - +b.it.id)).forEach(x => {
+            // „Wszystkie” pokazują każdy przedmiot osobno; w pozostałych łączymy te same (szablon + cel teleportu)
+            const key = f.k === 'all' ? 'id' + x.it.id : x.it.tpl + '|' + x.it.name + '|' + (x.s.teleport || '') + '|' + (x.s.custom_teleport || '');
+            let gr = byKey[key];
+            if (!gr) { gr = byKey[key] = { first: x.it, items: [], amount: 0, hasAmount: false }; groups.push(gr); }
+            gr.items.push(x.it);
+            if (x.s.amount !== undefined) { gr.hasAmount = true; gr.amount += +x.s.amount || 0; } else gr.amount += 1;
+        });
+        return groups;
+    }
+
+    let sorter = null;
+    function sorterCss() {
+        const st = document.createElement('style');
+        st.textContent = `
+#tip{z-index:2147483000!important} /* dymek przedmiotu gry zawsze nad oknem sortownika */
+#mt-sorter{position:fixed;z-index:603;width:262px;padding:1px;border-radius:14px;color:#d9f2dc;display:none;user-select:none;
+ font:12px/1.3 "Segoe UI",Tahoma,Arial,sans-serif;
+ background:linear-gradient(135deg,#2f7a3e,#0e2a16 35%,#43d465 50%,#0e2a16 65%,#2f7a3e) 0 0/300% 300%;animation:mtsB 9s linear infinite;
+ box-shadow:0 10px 30px rgba(0,0,0,.6),0 0 20px rgba(40,200,90,.16)}
+@keyframes mtsB{to{background-position:300% 50%}}
+#mt-sorter .mts-in{border-radius:13px;overflow:hidden;
+ background:radial-gradient(120% 60% at 50% 0%,rgba(60,200,100,.15),transparent 60%),linear-gradient(170deg,#0f1c13 0%,#0a120c 70%,#080d09 100%)}
+#mt-sorter .mts-head{display:flex;align-items:center;gap:8px;padding:8px 10px 6px;cursor:move}
+#mt-sorter .mts-head b{flex:1;font-size:13px;color:#b9ffb5;text-shadow:0 0 8px rgba(80,255,120,.35)}
+#mt-sorter .mts-logo{width:18px;height:18px;filter:drop-shadow(0 0 4px rgba(90,255,130,.7))}
+#mt-sorter .mts-logo svg{width:100%;height:100%;display:block}
+#mt-sorter .mts-x{cursor:pointer;color:#7fbf8a;font-size:14px}
+#mt-sorter .mts-x:hover{color:#fff}
+#mt-sorter .mts-tabs{display:flex;gap:3px;padding:0 8px 7px}
+#mt-sorter .mts-tab{position:relative;flex:1;height:30px;border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+ background:rgba(15,35,20,.75);border:1px solid #1d3824;color:#9fd7a8;transition:border-color .15s,box-shadow .15s}
+#mt-sorter .mts-tab:hover{border-color:#2f7a3e}
+#mt-sorter .mts-tab.on{border-color:#43d465;box-shadow:0 0 9px rgba(67,212,101,.35),inset 0 0 8px rgba(67,212,101,.15);background:rgba(25,70,35,.8)}
+#mt-sorter .mts-tab.empty{opacity:.45}
+#mt-sorter .mts-tab img{width:22px;height:22px;object-fit:contain;image-rendering:pixelated}
+#mt-sorter .mts-tab svg{width:17px;height:17px}
+#mt-sorter .mts-tab i{position:absolute;right:1px;bottom:0;font-style:normal;font-size:9px;font-weight:700;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
+#mt-sorter .mts-sec{margin:0 10px 6px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#6fae7a;display:flex;align-items:center;gap:6px;white-space:nowrap}
+#mt-sorter .mts-sec span{overflow:hidden;text-overflow:ellipsis}
+#mt-sorter .mts-sec::after{content:"";flex:1;min-width:10px;height:1px;background:linear-gradient(90deg,#24452c,transparent)}
+#mt-sorter .mts-grid{display:grid;grid-template-columns:repeat(6,36px);gap:4px;padding:0 10px 8px;max-height:206px;overflow-y:auto;justify-content:start}
+#mt-sorter .mts-cell{position:relative;width:36px;height:36px;box-sizing:border-box;border-radius:7px;cursor:pointer;
+ background:rgba(12,26,16,.9);border:1px solid var(--rc,#2a4a31);box-shadow:inset 0 0 8px color-mix(in srgb,var(--rc,#2a4a31) 35%,transparent)}
+#mt-sorter .mts-cell:hover{filter:brightness(1.25);box-shadow:0 0 8px var(--rc,#43d465)}
+#mt-sorter .mts-cell img{position:absolute;inset:2px;width:30px;height:30px;object-fit:contain;image-rendering:pixelated;pointer-events:none}
+#mt-sorter .mts-cell small{position:absolute;right:2px;bottom:0;font-size:10px;font-weight:700;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 2px #000;pointer-events:none}
+#mt-sorter .mts-none{padding:6px 10px 10px;color:#7fa588;font-size:11px;text-align:center}
+#mt-sorter .mts-search{position:relative;margin:0 10px 10px}
+#mt-sorter .mts-search svg{position:absolute;left:8px;top:50%;width:13px;height:13px;transform:translateY(-50%);color:#6fae7a;pointer-events:none}
+#mt-sorter .mts-search input{width:100%;box-sizing:border-box;padding:5px 8px 5px 27px;border-radius:8px;outline:none;color:#d9f2dc;
+ background:rgba(8,18,11,.9);border:1px solid #24452c;font:12px "Segoe UI",Tahoma,Arial,sans-serif}
+#mt-sorter .mts-search input:focus{border-color:#43d465;box-shadow:0 0 0 2px rgba(67,212,101,.18)}
+#mt-sorter .mts-grid::-webkit-scrollbar{width:6px}
+#mt-sorter .mts-grid::-webkit-scrollbar-thumb{background:#24452c;border-radius:3px}
+`;
+        document.head.appendChild(st);
+    }
+
+    function itemTipHtml(it) {
+        let html = '';
+        try { if (typeof window.itemTip === 'function') html = window.itemTip(it); } catch (e) { /* nic */ }
+        return html || '<b>' + esc(it.name) + '</b>';
+    }
+    function setTip(cell, it) {
+        const html = itemTipHtml(it);
+        const rarity = stats(it).rarity || 'common';
+        const tipCls = { common: 't_norm', unique: 't_uni', heroic: 't_her', upgraded: 't_upg', legendary: 't_leg', artefact: 'artefact' }[rarity] || 't_norm';
+        try {
+            if (window.$ && window.$.fn && typeof window.$.fn.tip === 'function') window.$(cell).tip(html);
+            else cell.setAttribute('tip', html);
+        } catch (e) { cell.setAttribute('tip', html); }
+        cell.setAttribute('data-type', 't_item');
+        cell.setAttribute('ctip', 'tip-wrapper normal-tip t_item ' + tipCls);
+    }
+
+    // Podwójne kliknięcie = to samo co podwójne kliknięcie w torbie (użycie przedmiotu; gra sama blokuje to przy otwartym sklepie, handlu itp.).
+    // Prawy przycisk = menu przedmiotu z gry (o ile gra ma dla niego jakieś opcje).
+    function useBagItem(it, e) {
+        const el = document.getElementById('item' + it.id);
+        if (!el) return;
+        el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window, clientX: e.clientX, clientY: e.clientY }));
+    }
+    function bagItemMenu(it, e) {
+        const el = document.getElementById('item' + it.id);
+        if (!el || typeof window.itemMenu !== 'function') return;
+        try { window.itemMenu('item', el, e); } catch (err) { /* nic */ }
+    }
+
+    let lastSig = '';
+    function renderSorter(force) {
+        if (!sorter || sorter.style.display !== 'block') return;
+        const q = sorter.querySelector('.mts-search input').value.trim().toLowerCase();
+        const f = FILTERS.find(x => x.k === cfg.sorter.tab) || FILTERS[1];
+        const counts = FILTERS.map(x => sorterGroups(x, '').reduce((n, gr) => n + gr.items.length, 0));
+        const groups = sorterGroups(f, q);
+        const sig = f.k + '|' + q + '|' + counts.join(',') + '|' + groups.map(gr => gr.items.map(i => i.id + ':' + (stats(i).amount || '')).join('.')).join('/');
+        if (!force && sig === lastSig) return;
+        lastSig = sig;
+
+        sorter.querySelectorAll('.mts-tab').forEach((t, i) => {
+            t.classList.toggle('on', FILTERS[i].k === f.k);
+            t.classList.toggle('empty', !counts[i]);
+            t.querySelector('i').textContent = counts[i] || '';
+        });
+        sorter.querySelector('.mts-sec span').textContent = f.label;
+        const grid = sorter.querySelector('.mts-grid');
+        grid.textContent = '';
+        groups.forEach(gr => {
+            const it = gr.first;
+            const s = stats(it);
+            const cell = document.createElement('div');
+            cell.className = 'mts-cell';
+            cell.style.setProperty('--rc', RARITY_COLOR[s.rarity] || RARITY_COLOR.common);
+            const img = document.createElement('img');
+            img.src = IMG + it.icon;
+            img.alt = '';
+            img.draggable = false;
+            cell.appendChild(img);
+            if (gr.hasAmount || gr.items.length > 1) {
+                const sm = document.createElement('small');
+                sm.textContent = gr.amount;
+                cell.appendChild(sm);
+            }
+            setTip(cell, it);
+            cell.addEventListener('dblclick', e => useBagItem(it, e));
+            cell.addEventListener('contextmenu', e => { e.preventDefault(); bagItemMenu(it, e); });
+            grid.appendChild(cell);
+        });
+        const none = sorter.querySelector('.mts-none');
+        none.style.display = groups.length ? 'none' : 'block';
+        none.textContent = q ? 'Nic nie pasuje do wyszukiwania.' : 'Brak takich przedmiotów w torbach.';
+    }
+
+    function buildSorter() {
+        sorterCss();
+        sorter = document.createElement('div');
+        sorter.id = 'mt-sorter';
+        sorter.style.left = cfg.sorter.x + 'px';
+        sorter.style.top = cfg.sorter.y + 'px';
+        const tabs = FILTERS.map(f => '<div class="mts-tab" title="' + esc(f.name) + '">' +
+            (f.svg || '<img src="' + IMG + f.icon + '" alt="">') + '<i></i></div>').join('');
+        sorter.innerHTML =
+            '<div class="mts-in">' +
+            '<div class="mts-head"><span class="mts-logo"><svg viewBox="0 0 24 24"><defs><linearGradient id="mtsG" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0" stop-color="#d8ffb0"/><stop offset="1" stop-color="#22c34a"/></linearGradient></defs>' +
+            '<path fill="url(#mtsG)" d="M3 4h7v7H3zm11 0h7v7h-7zM3 13h7v7H3zm11 0h7v7h-7z"/></svg></span>' +
+            '<b>Sortownik</b><span class="mts-x" title="Zamknij">✕</span></div>' +
+            '<div class="mts-tabs">' + tabs + '</div>' +
+            '<div class="mts-sec"><span></span></div>' +
+            '<div class="mts-grid"></div><div class="mts-none"></div>' +
+            '<div class="mts-search"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 3a7 7 0 0 1 5.6 11.2l5 5-1.4 1.4-5-5A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>' +
+            '<input type="text" placeholder="Szukaj…"></div></div>';
+        document.body.appendChild(sorter);
+
+        sorter.querySelectorAll('.mts-tab').forEach((t, i) => t.addEventListener('click', () => {
+            cfg.sorter.tab = FILTERS[i].k; save(); renderSorter(true);
+        }));
+        const input = sorter.querySelector('.mts-search input');
+        input.addEventListener('input', () => renderSorter(true));
+        input.addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Escape') { input.value = ''; input.blur(); renderSorter(true); }
+        });
+        input.addEventListener('keyup', e => e.stopPropagation());
+        input.addEventListener('keypress', e => e.stopPropagation());
+        sorter.querySelector('.mts-x').addEventListener('click', () => setSorterOpen(false));
+        draggable(sorter, sorter.querySelector('.mts-head'), () => {
+            cfg.sorter.x = sorter.offsetLeft; cfg.sorter.y = sorter.offsetTop; save();
+        });
+        // odświeżanie, gdy przedmioty w torbach się zmieniają (użycie, łup, sklep)
+        setInterval(() => renderSorter(false), 700);
+    }
+
+    function setSorterOpen(open) {
+        if (!sorter) buildSorter();
+        cfg.sorter.open = open;
+        save();
+        sorter.style.display = open ? 'block' : 'none';
+        if (open) {
+            const maxX = Math.max(0, window.innerWidth - 120), maxY = Math.max(0, window.innerHeight - 60);
+            if (sorter.offsetLeft > maxX) sorter.style.left = maxX + 'px';
+            if (sorter.offsetTop > maxY) sorter.style.top = maxY + 'px';
+            renderSorter(true);
+        }
+    }
+
     // ---------- skrót ----------
     function keyName(code) {
         if (!code) return '?';
@@ -529,8 +788,8 @@
         if (!hk) return 'brak';
         return (hk.ctrl ? 'Ctrl+' : '') + (hk.alt ? 'Alt+' : '') + (hk.shift ? 'Shift+' : '') + keyName(hk.code);
     }
-    function hotkeyMatches(e) {
-        const hk = cfg.hotkey;
+    function hotkeyMatches(e, which) {
+        const hk = which === undefined ? cfg.hotkey : which;
         return !!hk && e.code === hk.code && !!e.ctrlKey === !!hk.ctrl && !!e.altKey === !!hk.alt && !!e.shiftKey === !!hk.shift;
     }
     // Ctrl/Alt (+ ewentualnie Shift) albo klawisz F1–F12 – samo Shift+litera to zwykłe pisanie wielką literą.
@@ -549,6 +808,7 @@
         getCfg: () => cfg,
         setCfg(k, v) { cfg[k] = v; save(); if (mtUi) mtUi.sync(); },
         openWindow: () => { if (mtUi) mtUi.setOpen(true); },
+        openSorter: () => setSorterOpen(true),
         hotkeyLabel: hk => hotkeyLabel(hk),
         sort: scope => sortBags(scope),
         mergeAll: () => mergeStacks(),
@@ -611,6 +871,7 @@
             clearInterval(timer);
             ui();
             hookMenu();
+            if (cfg.sorter.open) setSorterOpen(true);
         }
     }, 500);
 })();
