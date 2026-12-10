@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.0.8
+// @version      1.0.9
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -701,7 +701,7 @@
                     const btn = document.createElement('div');
                     btn.id = 'jk-btn';
                     btn.textContent = 'JK';
-                    btn.title = 'Jedna konfiguracja (przeciągnij, aby przesunąć)';
+                    btn.title = 'Jedna konfiguracja – kliknij, aby otworzyć ustawienia (przeciągnij, aby przesunąć)';
                     btn.style.left = state.btn.x + 'px';
                     btn.style.top = state.btn.y + 'px';
 
@@ -767,7 +767,11 @@
                         if (moved) {
                             state.btn = { x: btn.offsetLeft, y: btn.offsetTop };
                             save();
+                        } else if (window.HMenedzer && typeof window.HMenedzer.openAddon === 'function') {
+                            // w menedżerze dodatków: przycisk otwiera ustawienia Jednej konfiguracji
+                            window.HMenedzer.openAddon('jedna_konfiguracja');
                         } else {
+                            // samodzielny dodatek (bez menedżera): małe okienko
                             const show = panel.style.display !== 'block';
                             panel.style.display = show ? 'block' : 'none';
                             panel.style.left = (btn.offsetLeft + 32) + 'px';
@@ -3037,7 +3041,7 @@
         {
             id: 'filtr_lupow',
             name: 'Filtr łupów',
-            desc: 'W grupie sam zaznacza „Biorę” dla wybranych rodzajów łupów i ceny, resztę oddaje; opcjonalnie akceptuje łup.',
+            desc: 'W grupie sam zaznacza „Biorę” dla wybranych rodzajów łupów i ceny, resztę oddaje; opcjonalnie akceptuje łup. Ustawienia osobne dla każdej postaci.',
             start: function () {
             (function () {
                 'use strict';
@@ -3062,31 +3066,61 @@
                 ];
 
                 // ---------- ustawienia ----------
-                function load() {
+                // Ustawienia filtra (co zbierać, cena, akceptacja, grupa) są osobne dla każdej postaci: klucz KEY_<id postaci>.
+                // Wspólne (KEY) zostają tylko położenie panelu i to, czy jest rozwinięty.
+                const RULES = ['usePrice', 'minPrice', 'take', 'autoAccept', 'offInParty'];
+                function defaults() {
                     const def = { usePrice: false, minPrice: 0, take: {}, autoAccept: false, offInParty: false, panel: { x: 70, y: 15 }, open: false };
                     KINDS.forEach(k => { def.take[k.k] = false; });
-                    try {
-                        const saved = localStorage.getItem(KEY);
-                        if (saved) {
-                            const d = JSON.parse(saved);
-                            return Object.assign(def, d, { take: Object.assign(def.take, d.take || {}) });
-                        }
-                        // jednorazowe przejęcie ustawień ze starego filtra (cena, 12 pól, akceptacja)
-                        const old = localStorage.getItem('plf_config');
-                        if (old) {
-                            const a = old.split(',');
-                            const on = i => a[i] === 'true';
-                            def.minPrice = parseInt(a[0], 10) || 0;
-                            def.usePrice = on(1);
-                            ['legendary', 'heroic', 'unique', 'potions', 'arrows', 'teleports', 'gold', 'runes', 'runeStones', 'blessings', 'bags']
-                                .forEach((k, i) => { def.take[k] = on(i + 2); });
-                            def.autoAccept = on(13);
-                        }
-                    } catch (e) { /* nic */ }
                     return def;
                 }
-                const cfg = load();
-                const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* nic */ } };
+                const cfg = defaults();
+                let charKey = null; // ustawiany, gdy gra poda id postaci
+                function readJson(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+                function applyRules(d) {
+                    if (!d) return;
+                    RULES.forEach(f => { if (f === 'take') cfg.take = Object.assign(defaults().take, d.take || {}); else if (d[f] !== undefined) cfg[f] = d[f]; });
+                }
+                // wspólne: panel
+                (() => {
+                    const d = readJson(KEY);
+                    if (d && d.panel) cfg.panel = d.panel;
+                    if (d && d.open !== undefined) cfg.open = !!d.open;
+                })();
+                // ustawienia postaci; za pierwszym razem przejmuje dawne wspólne ustawienia (tylko jedna postać) albo stary filtr
+                function loadCharacter(id) {
+                    charKey = KEY + '_' + id;
+                    let d = readJson(charKey);
+                    if (!d) {
+                        const shared = readJson(KEY);
+                        if (shared && shared.take && !shared.rulesMoved) d = shared;
+                    }
+                    const moved = !!(readJson(KEY) || {}).rulesMoved; // dawne ustawienia już przejęła inna postać
+                    if (!d && !moved) {
+                        try {
+                            const old = localStorage.getItem('plf_config');
+                            if (old) {
+                                const a = old.split(',');
+                                const on = i => a[i] === 'true';
+                                d = { minPrice: parseInt(a[0], 10) || 0, usePrice: on(1), take: {}, autoAccept: on(13) };
+                                ['legendary', 'heroic', 'unique', 'potions', 'arrows', 'teleports', 'gold', 'runes', 'runeStones', 'blessings', 'bags']
+                                    .forEach((k, i) => { d.take[k] = on(i + 2); });
+                            }
+                        } catch (e) { /* nic */ }
+                    }
+                    applyRules(d);
+                    save();
+                }
+                const save = () => {
+                    try {
+                        localStorage.setItem(KEY, JSON.stringify({ panel: cfg.panel, open: !!cfg.open, rulesMoved: true }));
+                        if (charKey) {
+                            const r = {};
+                            RULES.forEach(f => { r[f] = cfg[f]; });
+                            localStorage.setItem(charKey, JSON.stringify(r));
+                        }
+                    } catch (e) { /* nic */ }
+                };
 
                 // ---------- decyzja o przedmiocie ----------
                 function wanted(item) {
@@ -3334,7 +3368,8 @@
                 }
 
                 const timer = setInterval(() => {
-                    if (!(W.g && W.g.init > 4 && W.hero && document.body)) return;
+                    if (!(W.g && W.g.init > 4 && W.hero && W.hero.id && document.body)) return;
+                    if (!charKey) loadCharacter(W.hero.id);
                     if (!hookLoot() && !(W.lootItem && W.lootItem.__fl)) return;
                     clearInterval(timer);
                     buildPanel();
@@ -5274,10 +5309,139 @@
         }
     ];
 
+    // ===================== Wspólne ustawienia na wszystkich światach =====================
+    // Każdy świat (np. gordion.margonem.pl, aether.margonem.pl) ma osobną pamięć przeglądarki.
+    // Ustawienia dodatków trzymamy więc dodatkowo w pamięci commons.margonem.pl – przez to samo
+    // okienko „cross-storage”, którego używa gra – i przy każdym wejściu do gry wczytujemy najnowsze.
+    const HM_SYNC_ORIGIN = 'https://commons.margonem.pl';
+    // Profile w pamięci commons: wspólny (dla zaznaczonych postaci) i osobne dla pozostałych postaci.
+    const HM_SYNC_REMOTE = 'hmenedzer_sync_v1';      // wspólny profil: { ts, data: { klucz: wartość } }
+    const HM_SYNC_CHAR = id => 'hmenedzer_char_' + id; // własny profil postaci (ten sam format)
+    const HM_SYNC_SEL = 'hmenedzer_chars_v1';        // { all: true } albo { all: false, ids: [id, …] } – kto ma wspólne ustawienia
+    const HM_SYNC_TS = 'hmenedzer_sync_ts';          // ten świat: { p: profil wczytany do pamięci świata, ts }
+    // id postaci, na której jesteśmy – gra trzyma je w ciasteczku mchar_id
+    const hmCharId = (() => { const m = /(?:^|;\s*)mchar_id=(\d+)/.exec(document.cookie || ''); return m ? m[1] : ''; })();
+    // tylko ustawienia (bez zapisów walk, obrazków ramek itp.)
+    const HM_SYNC_KEYS = ['hmenedzer_v1', 'menedzer_toreb_v1', 'new_depo_v1', 'atak_klawiszem_v1', 'filtr_lupow_v1',
+        'jedna_konfiguracja_v1', 'lepszy_czat_v1', 'sxni_cfg', 'SuperSprzedawca', 'SuperSprzedawcaV', 'super_sprzedawca_okno',
+        'szukaj_na_aukcji_pos', 'podglad_eq_pozycja'];
+    const hmSync = { state: 'off', last: 0, client: null, snap: null, profile: HM_SYNC_REMOTE, sel: { all: true } };
+    function hmLocalTs() { try { const t = JSON.parse(hmLs(HM_SYNC_TS) || 'null'); return t && typeof t === 'object' ? t : { p: HM_SYNC_REMOTE, ts: +t || 0 }; } catch (e) { return { p: HM_SYNC_REMOTE, ts: 0 }; } }
+    function hmSelShared(sel, id) { return !sel || sel.all !== false || (Array.isArray(sel.ids) && sel.ids.indexOf(String(id)) >= 0); }
+
+    function hmLs(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function hmLsSet(k, v) { try { if (v === null || v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* nic */ } }
+    function hmLocalData() { const d = {}; HM_SYNC_KEYS.forEach(k => { const v = hmLs(k); if (v !== null) d[k] = v; }); return d; }
+
+    // Mały klient protokołu cross-storage (zendesk/cross-storage), z którego korzysta hub gry.
+    function hmHubClient(timeoutMs) {
+        return new Promise((resolve, reject) => {
+            const frame = document.createElement('iframe');
+            frame.src = HM_SYNC_ORIGIN + '/cross-storage/hub.html';
+            frame.style.cssText = 'display:none;width:0;height:0;border:0;position:absolute';
+            frame.setAttribute('aria-hidden', 'true');
+            const pending = {};
+            let ready = false, seq = 0;
+            const api = {
+                req(method, params) {
+                    return new Promise((res, rej) => {
+                        const id = 'hm' + Date.now().toString(36) + (++seq);
+                        pending[id] = { res, rej };
+                        setTimeout(() => { if (pending[id]) { delete pending[id]; rej('timeout'); } }, 1500);
+                        try { frame.contentWindow.postMessage(JSON.stringify({ id, method: 'cross-storage:' + method, params }), HM_SYNC_ORIGIN); }
+                        catch (e) { delete pending[id]; rej(e); }
+                    });
+                },
+                get: k => api.req('get', { keys: [k] }),
+                set: (k, v) => api.req('set', { key: k, value: v })
+            };
+            window.addEventListener('message', e => {
+                // tylko nasze okienko – gra ma własne okienko tej samej pamięci i jego sygnały nas nie dotyczą
+                if (e.origin !== HM_SYNC_ORIGIN || e.source !== frame.contentWindow) return;
+                if (e.data === 'cross-storage:ready') { if (!ready) { ready = true; clearInterval(poll); resolve(api); } return; }
+                if (e.data === 'cross-storage:unavailable') { clearInterval(poll); reject('unavailable'); return; }
+                let r;
+                try { r = JSON.parse(e.data); } catch (x) { return; }
+                const p = r && pending[r.id];
+                if (!p) return;
+                delete pending[r.id];
+                if (r.error) p.rej(r.error); else p.res(r.result);
+            });
+            const poll = setInterval(() => { try { frame.contentWindow.postMessage('cross-storage:poll', HM_SYNC_ORIGIN); } catch (e) { /* nic */ } }, 40);
+            setTimeout(() => { if (!ready) { clearInterval(poll); reject('timeout'); } }, timeoutMs);
+            (document.body || document.documentElement).appendChild(frame);
+        });
+    }
+    function hmParseRemote(s) { try { const r = JSON.parse(s || 'null'); return r && r.data && typeof r.data === 'object' ? r : null; } catch (e) { return null; } }
+
+    // Wysyła ustawienia tego świata; zmiany z innych światów (nowsze) zostają, nadpisujemy tylko to, co tu się zmieniło.
+    async function hmSyncPush(force) {
+        const c = hmSync.client;
+        if (!c) return;
+        const local = hmLocalData();
+        const changed = HM_SYNC_KEYS.filter(k => (local[k] === undefined ? null : local[k]) !== (hmSync.snap[k] === undefined ? null : hmSync.snap[k]));
+        if (!force && !changed.length) return;
+        const remote = hmParseRemote(await c.get(hmSync.profile));
+        let data;
+        if (force || !remote) data = local;
+        else {
+            data = Object.assign({}, remote.data);
+            changed.forEach(k => { if (local[k] === undefined) delete data[k]; else data[k] = local[k]; });
+        }
+        const ts = Date.now();
+        await c.set(hmSync.profile, JSON.stringify({ ts, data }));
+        hmLsSet(HM_SYNC_TS, JSON.stringify({ p: hmSync.profile, ts }));
+        hmSync.snap = local;
+        hmSync.last = ts;
+    }
+
+    // Przed startem dodatków: wczytaj najnowsze ustawienia z pamięci wspólnej (najdłużej ~1,2 s).
+    async function hmSyncBoot(main) {
+        hmSync.snap = hmLocalData();
+        try {
+            hmSync.client = await hmHubClient(1200);
+            try { const sel = JSON.parse(await hmSync.client.get(HM_SYNC_SEL) || 'null'); if (sel && typeof sel === 'object') hmSync.sel = sel; } catch (e) { /* nic */ }
+            // postać zaznaczona (albo nieznana) → wspólny profil; inaczej własny profil postaci
+            hmSync.profile = !hmCharId || hmSelShared(hmSync.sel, hmCharId) ? HM_SYNC_REMOTE : HM_SYNC_CHAR(hmCharId);
+            const remote = hmParseRemote(await hmSync.client.get(hmSync.profile));
+            const lt = hmLocalTs();
+            // w pamięci świata leży inny profil (np. inna postać z tego świata) → zawsze bierzemy profil tej postaci
+            const localTs = lt.p === hmSync.profile ? lt.ts : -1;
+            if (remote && remote.ts > localTs) {
+                HM_SYNC_KEYS.forEach(k => hmLsSet(k, remote.data[k] === undefined ? null : remote.data[k]));
+                hmLsSet(HM_SYNC_TS, JSON.stringify({ p: hmSync.profile, ts: remote.ts }));
+                hmSync.snap = hmLocalData();
+                hmSync.last = remote.ts;
+            } else if (!remote || remote.ts < localTs) {
+                if (Object.keys(hmSync.snap).length) await hmSyncPush(true);
+            } else hmSync.last = remote.ts;
+            hmSync.state = 'on';
+        } catch (e) {
+            hmSync.state = 'error';
+        }
+        main();
+        if (!hmSync.client) return;
+        // Zmiana ustawienia dodatku = wysyłka po ułamku sekundy (bez czekania), co 2 s dodatkowe sprawdzenie.
+        let pushT = null;
+        const pushSoon = () => { clearTimeout(pushT); pushT = setTimeout(() => { hmSyncPush(false).catch(() => {}); }, 150); };
+        try {
+            const origSet = Storage.prototype.setItem;
+            Storage.prototype.setItem = function (k, v) {
+                origSet.call(this, k, v);
+                try { if (this === window.localStorage && HM_SYNC_KEYS.indexOf(k) >= 0) pushSoon(); } catch (e) { /* nic */ }
+            };
+        } catch (e) { /* nic */ }
+        setInterval(() => { hmSyncPush(false).catch(() => {}); }, 2000);
+        // przy zamykaniu/przeładowaniu strony od razu wysyłamy niewysłane zmiany
+        window.addEventListener('pagehide', () => { hmSyncPush(false).catch(() => {}); });
+    }
+    hmSyncBoot(hmMain);
+
+    function hmMain() {
     // ===================== Menedżer dodatków =====================
     const HM_KEY = 'hmenedzer_v1';
     // Numer wersji wstawiany automatycznie przy budowaniu pliku – z nagłówka @version.
-    const HM_VERSION = '1.0.8';
+    const HM_VERSION = '1.0.9';
     const HM_REPO = 'https://github.com/Haju1337/Margonem-Dodatki-Haju';
     const HM_ICON_DEFAULT = { x: 12, y: 140 };
 
@@ -5430,6 +5594,18 @@
 .hm-sel:focus,.hm-num:focus{border-color:#43d465}
 .hm-num{width:90px}
 .hm-keys{flex-wrap:wrap}
+.hm-chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;width:100%;margin-top:6px}
+.hm-char{position:relative;display:flex;align-items:center;gap:8px;padding:5px 28px 5px 6px;border-radius:9px;border:1px solid #1d3824;background:rgba(8,18,11,.6);cursor:pointer}
+.hm-char:hover{border-color:#2f7a3e}
+.hm-char.on{border-color:#43d465;box-shadow:0 0 8px rgba(67,212,101,.25);background:rgba(25,70,35,.5)}
+.hm-char.me .hm-char-txt b{color:#b9ffb5}
+.hm-char-out{width:32px;height:48px;flex:none;background-repeat:no-repeat;background-position:0 0;image-rendering:pixelated}
+.hm-char-txt{display:flex;flex-direction:column;min-width:0}
+.hm-char-txt b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d9f2dc}
+.hm-char-txt small{font-size:10px!important;color:#9fc3a5!important;margin:0!important}
+.hm-char-chk{position:absolute;right:8px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:4px;border:1px solid #3c7a4a;box-sizing:border-box}
+.hm-char.on .hm-char-chk{background:#43d465;border-color:#9dff9f;box-shadow:0 0 6px #43d465}
+.hm-char.on .hm-char-chk::after{content:"";position:absolute;left:4px;top:1px;width:3px;height:7px;border:solid #06200c;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .hm-frows{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 .hm-frow{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px;border:1px solid #1d3824;background:rgba(8,18,11,.6);cursor:pointer}
 .hm-frow:hover{border-color:#2f7a3e}
@@ -5852,6 +6028,7 @@ body .mt-quick small{color:#8fd39a!important}
                 r.c.appendChild(button('Zapisz teraz', () => api.save()));
                 r.c.appendChild(button('Zastosuj zapis', () => api.apply()));
                 wrap.appendChild(r.r);
+                hmSyncRows(wrap);
             }
         },
         menedzer_toreb: {
@@ -6104,6 +6281,75 @@ body .mt-quick small{color:#8fd39a!important}
         }
     };
 
+    // wiersze ustawień wspólnej pamięci (pokazywane w ustawieniach dodatku Jedna konfiguracja)
+    // lista postaci konta (publiczne API gry, to samo, z którego korzystają inne dodatki do zmiany postaci)
+    let hmCharList = null;
+    function hmLoadChars() {
+        if (hmCharList) return Promise.resolve(hmCharList);
+        const m = /(?:^|;\s*)hs3=([^;]*)/.exec(document.cookie || '');
+        if (!m) return Promise.reject('brak');
+        return fetch('https://public-api.margonem.pl/account/charlist?hs3=' + encodeURIComponent(decodeURIComponent(m[1])), { credentials: 'include' })
+            .then(r => r.json())
+            .then(j => { hmCharList = (Array.isArray(j) ? j : Object.values(j || {})).filter(c => c && c.id); return hmCharList; });
+    }
+    const HM_PROF = { w: 'Wojownik', p: 'Paladyn', b: 'Tancerz ostrzy', h: 'Łowca', t: 'Tropiciel', m: 'Mag' };
+
+    // wiersze ustawień wspólnej pamięci (pokazywane w ustawieniach dodatku Jedna konfiguracja)
+    function hmSyncRows(wrap) {
+        const r = row('Wspólne ustawienia na postaciach', hmSync.state === 'error'
+            ? 'Nie udało się połączyć z pamięcią wspólną gry – ustawienia działają tylko na tym świecie. Spróbuj odświeżyć grę.'
+            : 'Zaznaczone postacie mają wspólne ustawienia dodatków (na każdym świecie). Odznaczone mają własne. Zmiana działa po odświeżeniu gry.' +
+              (hmSync.last ? ' Ostatnia synchronizacja: ' + new Date(hmSync.last).toLocaleString('pl-PL') + '.' : ''));
+        wrap.appendChild(r.r);
+        if (!hmSync.client) return;
+        const box = el('div', 'hm-chars');
+        box.appendChild(el('div', 'hm-empty', 'Wczytywanie postaci…'));
+        r.c.appendChild(box);
+        const saveSel = () => hmSync.client.set(HM_SYNC_SEL, JSON.stringify(hmSync.sel)).catch(() => {});
+        const world = w => { w = String(w || ''); return w.charAt(0).toUpperCase() + w.slice(1); };
+        const cards = [];
+        // zaznaczanie bez przerysowania okna (pasek przewijania zostaje na miejscu)
+        const paint = list => cards.forEach(({ card, c }) => {
+            const on = hmSelShared(hmSync.sel, c.id);
+            card.classList.toggle('on', on);
+            card.title = (HM_PROF[c.prof] || '') + ' – kliknij, aby ' + (on ? 'dać tej postaci własne ustawienia' : 'dołączyć ją do wspólnych ustawień');
+        });
+        hmLoadChars().then(list => {
+            box.innerHTML = '';
+            list.slice().sort((a, b) => String(a.world).localeCompare(String(b.world)) || (+b.lvl - +a.lvl)).forEach(c => {
+                const on = hmSelShared(hmSync.sel, c.id);
+                const card = el('div', 'hm-char' + (on ? ' on' : '') + (String(c.id) === hmCharId ? ' me' : ''));
+                const out = el('div', 'hm-char-out');
+                out.style.backgroundImage = 'url("https://micc.garmory-cdn.cloud/obrazki/postacie/' + String(c.icon || '').replace(/^\/+/, '').replace(/["\\\n\r]/g, '') + '")';
+                card.appendChild(out);
+                card.appendChild(el('div', 'hm-char-txt', '<b>' + hmEsc(c.nick) + '</b><small>' + hmEsc(c.lvl) + hmEsc(c.prof) + ' · ' + hmEsc(world(c.world)) +
+                    (String(c.id) === hmCharId ? ' · teraz' : '') + '</small>'));
+                card.appendChild(el('span', 'hm-char-chk'));
+                cards.push({ card, c });
+                card.addEventListener('click', () => {
+                    const ids = list.filter(x => hmSelShared(hmSync.sel, x.id)).map(x => String(x.id));
+                    const i = ids.indexOf(String(c.id));
+                    if (i >= 0) ids.splice(i, 1); else ids.push(String(c.id));
+                    hmSync.sel = ids.length === list.length ? { all: true } : { all: false, ids };
+                    saveSel();
+                    paint(list);
+                });
+                box.appendChild(card);
+            });
+            paint(list);
+            const k = el('div', 'hm-keys');
+            k.appendChild(button('Zaznacz wszystkie', () => { hmSync.sel = { all: true }; saveSel(); paint(list); }));
+            k.appendChild(button('Odznacz wszystkie', () => { hmSync.sel = { all: false, ids: [] }; saveSel(); paint(list); }));
+            // działa też dla postaci z własnymi ustawieniami – wtedy kopiuje je do wspólnych (jej własne zostają bez zmian)
+            k.appendChild(button('Wyślij ustawienia tej postaci do wspólnych', () => {
+                const done = () => { if (typeof window.message === 'function') window.message('Ustawienia wysłane do wspólnych'); };
+                if (hmSync.profile === HM_SYNC_REMOTE) { hmSyncPush(true).then(done).catch(() => {}); return; }
+                hmSync.client.set(HM_SYNC_REMOTE, JSON.stringify({ ts: Date.now(), data: hmLocalData() })).then(done).catch(() => {});
+            }));
+            r.c.appendChild(k);
+        }).catch(() => { box.innerHTML = ''; box.appendChild(el('div', 'hm-empty', 'Nie udało się wczytać listy postaci – odśwież grę i spróbuj ponownie.')); });
+    }
+
     function renderSettings(body) {
         body.innerHTML = '';
         const wrap = el('div', 'hm-set');
@@ -6178,4 +6424,5 @@ body .mt-quick small{color:#8fd39a!important}
         showWin(true);
     }
     window.HMenedzer = { open: () => showWin(true), close: () => showWin(false), openAddon, resetIcon, cfg: hm, started };
+    }
 })();

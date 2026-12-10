@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Filtr łupów (SI)
 // @author       Haju
-// @version      1.3.0
-// @description  Automatyczny wybór łupów w grupie: zaznacza „Biorę” dla wybranych rodzajów przedmiotów, resztę oddaje; opcjonalnie sam akceptuje łup.
+// @version      1.4.0
+// @description  Automatyczny wybór łupów w grupie: zaznacza „Biorę” dla wybranych rodzajów przedmiotów, resztę oddaje; opcjonalnie sam akceptuje łup. Ustawienia filtra są osobne dla każdej postaci.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
 // @exclude      https://www.margonem.pl/*
@@ -36,31 +36,61 @@
     ];
 
     // ---------- ustawienia ----------
-    function load() {
+    // Ustawienia filtra (co zbierać, cena, akceptacja, grupa) są osobne dla każdej postaci: klucz KEY_<id postaci>.
+    // Wspólne (KEY) zostają tylko położenie panelu i to, czy jest rozwinięty.
+    const RULES = ['usePrice', 'minPrice', 'take', 'autoAccept', 'offInParty'];
+    function defaults() {
         const def = { usePrice: false, minPrice: 0, take: {}, autoAccept: false, offInParty: false, panel: { x: 70, y: 15 }, open: false };
         KINDS.forEach(k => { def.take[k.k] = false; });
-        try {
-            const saved = localStorage.getItem(KEY);
-            if (saved) {
-                const d = JSON.parse(saved);
-                return Object.assign(def, d, { take: Object.assign(def.take, d.take || {}) });
-            }
-            // jednorazowe przejęcie ustawień ze starego filtra (cena, 12 pól, akceptacja)
-            const old = localStorage.getItem('plf_config');
-            if (old) {
-                const a = old.split(',');
-                const on = i => a[i] === 'true';
-                def.minPrice = parseInt(a[0], 10) || 0;
-                def.usePrice = on(1);
-                ['legendary', 'heroic', 'unique', 'potions', 'arrows', 'teleports', 'gold', 'runes', 'runeStones', 'blessings', 'bags']
-                    .forEach((k, i) => { def.take[k] = on(i + 2); });
-                def.autoAccept = on(13);
-            }
-        } catch (e) { /* nic */ }
         return def;
     }
-    const cfg = load();
-    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* nic */ } };
+    const cfg = defaults();
+    let charKey = null; // ustawiany, gdy gra poda id postaci
+    function readJson(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+    function applyRules(d) {
+        if (!d) return;
+        RULES.forEach(f => { if (f === 'take') cfg.take = Object.assign(defaults().take, d.take || {}); else if (d[f] !== undefined) cfg[f] = d[f]; });
+    }
+    // wspólne: panel
+    (() => {
+        const d = readJson(KEY);
+        if (d && d.panel) cfg.panel = d.panel;
+        if (d && d.open !== undefined) cfg.open = !!d.open;
+    })();
+    // ustawienia postaci; za pierwszym razem przejmuje dawne wspólne ustawienia (tylko jedna postać) albo stary filtr
+    function loadCharacter(id) {
+        charKey = KEY + '_' + id;
+        let d = readJson(charKey);
+        if (!d) {
+            const shared = readJson(KEY);
+            if (shared && shared.take && !shared.rulesMoved) d = shared;
+        }
+        const moved = !!(readJson(KEY) || {}).rulesMoved; // dawne ustawienia już przejęła inna postać
+        if (!d && !moved) {
+            try {
+                const old = localStorage.getItem('plf_config');
+                if (old) {
+                    const a = old.split(',');
+                    const on = i => a[i] === 'true';
+                    d = { minPrice: parseInt(a[0], 10) || 0, usePrice: on(1), take: {}, autoAccept: on(13) };
+                    ['legendary', 'heroic', 'unique', 'potions', 'arrows', 'teleports', 'gold', 'runes', 'runeStones', 'blessings', 'bags']
+                        .forEach((k, i) => { d.take[k] = on(i + 2); });
+                }
+            } catch (e) { /* nic */ }
+        }
+        applyRules(d);
+        save();
+    }
+    const save = () => {
+        try {
+            localStorage.setItem(KEY, JSON.stringify({ panel: cfg.panel, open: !!cfg.open, rulesMoved: true }));
+            if (charKey) {
+                const r = {};
+                RULES.forEach(f => { r[f] = cfg[f]; });
+                localStorage.setItem(charKey, JSON.stringify(r));
+            }
+        } catch (e) { /* nic */ }
+    };
 
     // ---------- decyzja o przedmiocie ----------
     function wanted(item) {
@@ -308,7 +338,8 @@
     }
 
     const timer = setInterval(() => {
-        if (!(W.g && W.g.init > 4 && W.hero && document.body)) return;
+        if (!(W.g && W.g.init > 4 && W.hero && W.hero.id && document.body)) return;
+        if (!charKey) loadCharacter(W.hero.id);
         if (!hookLoot() && !(W.lootItem && W.lootItem.__fl)) return;
         clearInterval(timer);
         buildPanel();

@@ -31,14 +31,14 @@ Po instalacji Tampermonkey sam pobiera nowe wersje z tego repozytorium.
 | **Podgląd EQ** | Opcja „Pokaż EQ” w menu gracza (mapa i walka): okienko z ekwipunkiem, dymkami przedmiotów i sumą statystyk. Zastępuje też „Pokaż ekwipunek” z innych dodatków (np. lista graczy, minimapa). |
 | **Szukaj profilu** | Opcja „Wyszukaj profil” w menu gracza – otwiera jego profil na stronie Margonem. |
 | **Menu z daleka** | Menu innego gracza prawym przyciskiem bez podchodzenia: zaproszenie do drużyny, przyjaciele, wrogowie. |
-| **Jedna konfiguracja** | Zapamiętuje ustawienia gry i nakłada je na każdą postać w tej przeglądarce. |
+| **Jedna konfiguracja** | Zapamiętuje ustawienia gry i nakłada je na każdą postać. W ustawieniach wybierasz postacie (z outfitem, nickiem i światem), które mają wspólne ustawienia gry i wszystkich dodatków menedżera – także między światami. Przycisk JK otwiera te ustawienia. |
 | **Menedżer toreb** | Wyszukiwanie, sortowanie (także każdej torby osobno), łączenie stosów, usuwanie przeterminowanych przedmiotów, szybkie wyszukiwanie pod własnym skrótem. Sortownik: szybki podział toreb na teleporty, teleporty Czerwonego Smoka, leczące, błogosławieństwa i akcje, z własnym skrótem. |
 | **Fluid SI NG** | Płynny ruch postaci, kamery, innych graczy i chowańców oraz łagodny teleport. |
 | **Ramki NI na SI** | Ramki przedmiotów i dymki przedmiotów w stylu nowego interfejsu: 7 stylów ramek, nakładki poziomu ulepszenia, własne obrazki oraz stare ramki SI od graczy (z podpisami autorów) – wszystko do wyboru w ustawieniach. |
 | **Szukaj na aukcji** | Upuść przedmiot na pole, aby znaleźć takie same na aukcji; PPM – przedmioty na Twój poziom i profesję. |
 | **Super Sprzedawca** | W sklepie przyciski 1, 2, 3 wrzucają do sprzedaży całą torbę poza chronionymi rodzajami przedmiotów. |
 | **Atak klawiszem** | Atak na potwora stojącego obok: walka szybka (domyślnie E) albo turowa (domyślnie R). |
-| **Filtr łupów** | W grupie sam zaznacza „Biorę” dla wybranych rzadkości, rodzajów przedmiotów i ceny, resztę oddaje; opcjonalnie akceptuje łup i może nie działać w grupie. |
+| **Filtr łupów** | W grupie sam zaznacza „Biorę” dla wybranych rzadkości, rodzajów przedmiotów i ceny, resztę oddaje; opcjonalnie akceptuje łup i może nie działać w grupie. Ustawienia osobne dla każdej postaci. |
 | **Lepszy czat** | Własne kolory kanałów, mniejsze karty czatu, ukrywanie kart i wybór wiadomości na czacie ogólnym. |
 | **Ile expa** | Po walce pokazuje zdobyte doświadczenie także w procentach poziomu; żółte komunikaty wyżej. |
 | **Procenty na paskach** | Procent życia i doświadczenia wypisany na paskach HP i EXP. |

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Jedna konfiguracja (SI)
 // @author       Haju
-// @version      1.1.0
+// @version      1.2.0
 // @description  Zapamiętuje ustawienia gry i przenosi je na każdą postać w tej przeglądarce.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -113,7 +113,7 @@
         const btn = document.createElement('div');
         btn.id = 'jk-btn';
         btn.textContent = 'JK';
-        btn.title = 'Jedna konfiguracja (przeciągnij, aby przesunąć)';
+        btn.title = 'Jedna konfiguracja – kliknij, aby otworzyć ustawienia (przeciągnij, aby przesunąć)';
         btn.style.left = state.btn.x + 'px';
         btn.style.top = state.btn.y + 'px';
 
@@ -179,7 +179,11 @@
             if (moved) {
                 state.btn = { x: btn.offsetLeft, y: btn.offsetTop };
                 save();
+            } else if (window.HMenedzer && typeof window.HMenedzer.openAddon === 'function') {
+                // w menedżerze dodatków: przycisk otwiera ustawienia Jednej konfiguracji
+                window.HMenedzer.openAddon('jedna_konfiguracja');
             } else {
+                // samodzielny dodatek (bez menedżera): małe okienko
                 const show = panel.style.display !== 'block';
                 panel.style.display = show ? 'block' : 'none';
                 panel.style.left = (btn.offsetLeft + 32) + 'px';
