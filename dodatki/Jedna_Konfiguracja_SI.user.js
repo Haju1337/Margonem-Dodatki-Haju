@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Jedna konfiguracja (SI)
 // @author       Haju
-// @version      1.2.0
+// @version      1.3.0
 // @description  Zapamiętuje ustawienia gry i przenosi je na każdą postać w tej przeglądarce.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -16,10 +16,46 @@
 (function () {
     'use strict';
 
+    // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+    // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+    // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+    function hjEvents() {
+        const W = window;
+        if (W.__hjEvents) return W.__hjEvents;
+        const subs = { data: [], item: [], el: [] };
+        const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+        const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+        W.__hjEvents = ev;
+        const after = {
+            parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+            newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+            createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+        };
+        const hook = () => {
+            Object.keys(after).forEach(name => {
+                const orig = W[name];
+                if (typeof orig !== 'function') return;
+                const fn = after[name];
+                W[name] = function () {
+                    const r = orig.apply(this, arguments);
+                    try { fn(arguments, r); } catch (e) { /* nic */ }
+                    return r;
+                };
+                delete after[name];
+            });
+            if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+        };
+        let tries = 0;
+        hook();
+        return ev;
+    }
+
     const KEY = 'jedna_konfiguracja_v1';
-    // Numery ustawień gry, które przenosimy.
-    const IDS = [1, 6, 3, 5, 21, 2, 14, 9, 15, 18, 8, 7, 16, 11, 23, 24, 17, 26, 19, 13, 12, 4, 25, 27];
-    const WATCH_MS = 2000;    // co ile sprawdzać zmiany ustawień
+    // Ustawienia gry, które przenosimy: numer ustawienia, a dla ustawień z listą wyboru także klucz.
+    // Zapis: zwykłe pod numerem („7”), z kluczem pod „numer:klucz” („33:mode”).
+    const IDS = [1, 6, 3, 5, 21, 2, 14, 9, 15, 18, 8, 7, 16, 11, 23, 24, 17, 26, 19, 13, 12, 4, 25, 27,
+        28, 29, 30, 40, '33:mode'];
+    const WATCH_MS = 15000;   // zapasowe sprawdzanie zmian, gdyby podpięcie pod dane gry nie zadziałało
     const SEND_GAP_MS = 300;  // odstęp między zapytaniami do serwera
     const GRACE_MS = 6000;    // po "Zastosuj" przez tyle czasu nie nadpisujemy zapisu
 
@@ -42,13 +78,23 @@
     const state = load();
 
     // ---------- gra ----------
+    const parts = id => { const [n, k] = String(id).split(':'); return { n: +n, k: k || null }; };
     function getSetting(id) {
-        try { return window.g.settingsStorage.getValue(id); } catch (e) { return undefined; }
+        const p = parts(id);
+        try { return p.k ? window.g.settingsStorage.getValue(p.n, p.k) : window.g.settingsStorage.getValue(p.n); } catch (e) { return undefined; }
+    }
+    // wysyłka zmiany tak jak robi to okno ustawień gry
+    function sendSetting(id, v) {
+        const p = parts(id);
+        const ss = window.g && window.g.settingsStorage;
+        if (ss && typeof ss.sendRequest === 'function') { ss.sendRequest(p.n, p.k, p.k ? v : Number(v)); return; }
+        window._g('settings&action=update&id=' + p.n + (p.k ? '&key=' + p.k : '') + '&v=' + (p.k ? v : Number(v)));
     }
     function readAll() {
-        return IDS.reduce((o, id) => { o[id] = getSetting(id); return o; }, {});
+        return IDS.reduce((o, id) => { const v = getSetting(id); if (v !== undefined && v !== null) o[id] = v; return o; }, {});
     }
     function same(a, b) {
+        if (typeof a === 'string' && isNaN(+a) || typeof b === 'string' && isNaN(+b)) return String(a) === String(b);
         return Number(a) === Number(b);
     }
     function msg(t) {
@@ -59,7 +105,8 @@
     let graceUntil = 0;
 
     function snapshot(showMsg) {
-        state.options = readAll();
+        // dopisujemy do zapisu (ustawienie, którego gra akurat nie podała, zostaje ze starego zapisu)
+        state.options = Object.assign({}, state.options || {}, readAll());
         lastSeen = Object.assign({}, state.options);
         save();
         if (showMsg) msg('Zapisano ustawienia');
@@ -67,11 +114,15 @@
 
     function apply(showMsg) {
         const saved = state.options || {};
-        const todo = IDS.filter(id => id in saved && saved[id] !== undefined && !same(saved[id], getSetting(id)));
+        const todo = IDS.filter(id => {
+            if (!(id in saved) || saved[id] === undefined || saved[id] === null) return false;
+            const now = getSetting(id);
+            return now !== undefined && now !== null && !same(saved[id], now);
+        });
         graceUntil = Date.now() + GRACE_MS + todo.length * SEND_GAP_MS;
         todo.forEach((id, i) => {
             setTimeout(() => {
-                try { window._g('settings&action=update&id=' + id + '&v=' + Number(saved[id])); } catch (e) { /* nic */ }
+                try { sendSetting(id, saved[id]); } catch (e) { /* nic */ }
             }, i * SEND_GAP_MS);
         });
         if (showMsg) msg(todo.length ? 'Zastosowano ustawienia (' + todo.length + ')' : 'Ustawienia są już takie same');
@@ -206,6 +257,8 @@
             apply(false);             // kolejne razy: nałóż zapis na tę postać
         }
         lastSeen = readAll();
+        // zmiana ustawienia w grze przychodzi z serwera jako „settings” – wtedy sprawdzamy zapis
+        hjEvents().on('data', d => { if (d.settings) setTimeout(watch, 0); });
         setInterval(watch, WATCH_MS);
     }, 500);
 })();

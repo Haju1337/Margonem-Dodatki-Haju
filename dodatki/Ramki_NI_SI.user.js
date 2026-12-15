@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ramki NI na SI
 // @author       Haju
-// @version      1.2.0
+// @version      1.3.0
 // @description  Ramki przedmiotów, nakładki ulepszeń i dymki przedmiotów w stylu NI na starym interfejsie (SI). Styl ramek i nakładek do wyboru w menedżerze dodatków.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -15,6 +15,40 @@
 
 (function () {
     'use strict';
+
+    // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+    // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+    // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+    function hjEvents() {
+        const W = window;
+        if (W.__hjEvents) return W.__hjEvents;
+        const subs = { data: [], item: [], el: [] };
+        const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+        const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+        W.__hjEvents = ev;
+        const after = {
+            parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+            newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+            createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+        };
+        const hook = () => {
+            Object.keys(after).forEach(name => {
+                const orig = W[name];
+                if (typeof orig !== 'function') return;
+                const fn = after[name];
+                W[name] = function () {
+                    const r = orig.apply(this, arguments);
+                    try { fn(arguments, r); } catch (e) { /* nic */ }
+                    return r;
+                };
+                delete after[name];
+            });
+            if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+        };
+        let tries = 0;
+        hook();
+        return ev;
+    }
 
     // ---------- ustawienia (jak w ustawieniach ramek na NI) ----------
     // frame: styl ramki 0..6 (wiersz obrazka ramek), frameUrl: własny obrazek ramek (pusty = obrazek gry)
@@ -358,7 +392,8 @@
             styleRef = style;
             // nakładki: oznaczanie przedmiotów poziomem ulepszenia (nowe przedmioty, zmiany ulepszeń)
             markAll();
-            setInterval(markAll, 1000);
+            // każdy nowy kafelek przedmiotu oznaczamy od razu przy jego tworzeniu przez grę (bez ciągłego przeglądania)
+            hjEvents().on('el', (el, it) => markItem(el, it));
             loadNiRules(style); // odświeżenie reguł NI z serwera gry (i zapis do pamięci)
             const tip = document.getElementById('tip');
             if (tip) hookTip(tip);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ostatnia walka (SI)
 // @author       Haju
-// @version      1.2.0
+// @version      1.2.1
 // @description  PPM na ikonie koloru mapy (obok czatu) otwiera ponownie okno ostatniej walki – także po odświeżeniu gry (np. po śmierci). Kolory obrażeń i przycisk kopiowania zapisu.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -15,6 +15,40 @@
 
 (function () {
     'use strict';
+
+    // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+    // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+    // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+    function hjEvents() {
+        const W = window;
+        if (W.__hjEvents) return W.__hjEvents;
+        const subs = { data: [], item: [], el: [] };
+        const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+        const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+        W.__hjEvents = ev;
+        const after = {
+            parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+            newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+            createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+        };
+        const hook = () => {
+            Object.keys(after).forEach(name => {
+                const orig = W[name];
+                if (typeof orig !== 'function') return;
+                const fn = after[name];
+                W[name] = function () {
+                    const r = orig.apply(this, arguments);
+                    try { fn(arguments, r); } catch (e) { /* nic */ }
+                    return r;
+                };
+                delete after[name];
+            });
+            if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+        };
+        let tries = 0;
+        hook();
+        return ev;
+    }
 
     const W = window;
     const KEY = 'ostatnia_walka_v1';     // zapisywana jest TYLKO ostatnia walka (każda nowa nadpisuje poprzednią)
@@ -255,8 +289,9 @@
         if (!pvp || !document.body) return;
         clearInterval(timer);
         pvp.addEventListener('contextmenu', onRightClick);
-        // w trakcie walki co sekundę zapisujemy jej dziennik (także gdy postać zginie i gra się odświeży)
-        setInterval(snapshot, 1000);
+        // zapis dziennika po każdej porcji danych walki z serwera (także gdy postać zginie i gra się odświeży)
+        hjEvents().on('data', d => { if (d.f) setTimeout(snapshot, 150); });
+        setInterval(snapshot, 3000); // zapasowo
     }, 500);
 
     W.OstatniaWalka = { snapshot, loadSaved, showSaved };

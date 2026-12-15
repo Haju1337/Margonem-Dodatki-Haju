@@ -55,7 +55,7 @@ Motywy obejmują ramkę gry, panel postaci (zakładki statystyk i odtwarzacz muz
 | **Procenty na paskach** | Procent życia i doświadczenia wypisany na paskach HP i EXP. |
 | **Ostatnia walka** | PPM na ikonie koloru mapy (obok czatu) otwiera okno ostatniej walki – także po odświeżeniu gry (np. po śmierci). Kolory obrażeń i przycisk kopiowania zapisu. |
 | **Usuwanie reklamy NI** | Usuwa z ekranu gry reklamę nowego interfejsu. |
-| **New Depo** | Depozyt: zamiana miejscami, łączenie stosów, sortowanie, wyszukiwanie we wszystkich zakładkach, zaznaczanie i przenoszenie grup, przydziały zakładek (np. zakładka tylko na błogosławieństwa). |
+| **New Depo** | Depozyt prywatny i klanowy: zamiana miejscami, łączenie stosów, sortowanie, wyszukiwanie we wszystkich zakładkach, zaznaczanie i przenoszenie grup; w prywatnym także przydziały zakładek (np. zakładka tylko na błogosławieństwa). |
 
 ## Pojedyncze dodatki
 

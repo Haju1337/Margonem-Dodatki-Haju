@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.2.1
+// @version      1.3.0
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -604,10 +604,46 @@
             (function () {
                 'use strict';
 
+                // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+                // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+                // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+                function hjEvents() {
+                    const W = window;
+                    if (W.__hjEvents) return W.__hjEvents;
+                    const subs = { data: [], item: [], el: [] };
+                    const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+                    const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+                    W.__hjEvents = ev;
+                    const after = {
+                        parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+                        newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+                        createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+                    };
+                    const hook = () => {
+                        Object.keys(after).forEach(name => {
+                            const orig = W[name];
+                            if (typeof orig !== 'function') return;
+                            const fn = after[name];
+                            W[name] = function () {
+                                const r = orig.apply(this, arguments);
+                                try { fn(arguments, r); } catch (e) { /* nic */ }
+                                return r;
+                            };
+                            delete after[name];
+                        });
+                        if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+                    };
+                    let tries = 0;
+                    hook();
+                    return ev;
+                }
+
                 const KEY = 'jedna_konfiguracja_v1';
-                // Numery ustawień gry, które przenosimy.
-                const IDS = [1, 6, 3, 5, 21, 2, 14, 9, 15, 18, 8, 7, 16, 11, 23, 24, 17, 26, 19, 13, 12, 4, 25, 27];
-                const WATCH_MS = 2000;    // co ile sprawdzać zmiany ustawień
+                // Ustawienia gry, które przenosimy: numer ustawienia, a dla ustawień z listą wyboru także klucz.
+                // Zapis: zwykłe pod numerem („7”), z kluczem pod „numer:klucz” („33:mode”).
+                const IDS = [1, 6, 3, 5, 21, 2, 14, 9, 15, 18, 8, 7, 16, 11, 23, 24, 17, 26, 19, 13, 12, 4, 25, 27,
+                    28, 29, 30, 40, '33:mode'];
+                const WATCH_MS = 15000;   // zapasowe sprawdzanie zmian, gdyby podpięcie pod dane gry nie zadziałało
                 const SEND_GAP_MS = 300;  // odstęp między zapytaniami do serwera
                 const GRACE_MS = 6000;    // po "Zastosuj" przez tyle czasu nie nadpisujemy zapisu
 
@@ -630,13 +666,23 @@
                 const state = load();
 
                 // ---------- gra ----------
+                const parts = id => { const [n, k] = String(id).split(':'); return { n: +n, k: k || null }; };
                 function getSetting(id) {
-                    try { return window.g.settingsStorage.getValue(id); } catch (e) { return undefined; }
+                    const p = parts(id);
+                    try { return p.k ? window.g.settingsStorage.getValue(p.n, p.k) : window.g.settingsStorage.getValue(p.n); } catch (e) { return undefined; }
+                }
+                // wysyłka zmiany tak jak robi to okno ustawień gry
+                function sendSetting(id, v) {
+                    const p = parts(id);
+                    const ss = window.g && window.g.settingsStorage;
+                    if (ss && typeof ss.sendRequest === 'function') { ss.sendRequest(p.n, p.k, p.k ? v : Number(v)); return; }
+                    window._g('settings&action=update&id=' + p.n + (p.k ? '&key=' + p.k : '') + '&v=' + (p.k ? v : Number(v)));
                 }
                 function readAll() {
-                    return IDS.reduce((o, id) => { o[id] = getSetting(id); return o; }, {});
+                    return IDS.reduce((o, id) => { const v = getSetting(id); if (v !== undefined && v !== null) o[id] = v; return o; }, {});
                 }
                 function same(a, b) {
+                    if (typeof a === 'string' && isNaN(+a) || typeof b === 'string' && isNaN(+b)) return String(a) === String(b);
                     return Number(a) === Number(b);
                 }
                 function msg(t) {
@@ -647,7 +693,8 @@
                 let graceUntil = 0;
 
                 function snapshot(showMsg) {
-                    state.options = readAll();
+                    // dopisujemy do zapisu (ustawienie, którego gra akurat nie podała, zostaje ze starego zapisu)
+                    state.options = Object.assign({}, state.options || {}, readAll());
                     lastSeen = Object.assign({}, state.options);
                     save();
                     if (showMsg) msg('Zapisano ustawienia');
@@ -655,11 +702,15 @@
 
                 function apply(showMsg) {
                     const saved = state.options || {};
-                    const todo = IDS.filter(id => id in saved && saved[id] !== undefined && !same(saved[id], getSetting(id)));
+                    const todo = IDS.filter(id => {
+                        if (!(id in saved) || saved[id] === undefined || saved[id] === null) return false;
+                        const now = getSetting(id);
+                        return now !== undefined && now !== null && !same(saved[id], now);
+                    });
                     graceUntil = Date.now() + GRACE_MS + todo.length * SEND_GAP_MS;
                     todo.forEach((id, i) => {
                         setTimeout(() => {
-                            try { window._g('settings&action=update&id=' + id + '&v=' + Number(saved[id])); } catch (e) { /* nic */ }
+                            try { sendSetting(id, saved[id]); } catch (e) { /* nic */ }
                         }, i * SEND_GAP_MS);
                     });
                     if (showMsg) msg(todo.length ? 'Zastosowano ustawienia (' + todo.length + ')' : 'Ustawienia są już takie same');
@@ -794,6 +845,8 @@
                         apply(false);             // kolejne razy: nałóż zapis na tę postać
                     }
                     lastSeen = readAll();
+                    // zmiana ustawienia w grze przychodzi z serwera jako „settings” – wtedy sprawdzamy zapis
+                    hjEvents().on('data', d => { if (d.settings) setTimeout(watch, 0); });
                     setInterval(watch, WATCH_MS);
                 }, 500);
             })();
@@ -806,6 +859,40 @@
             start: function () {
             (function () {
                 'use strict';
+
+                // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+                // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+                // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+                function hjEvents() {
+                    const W = window;
+                    if (W.__hjEvents) return W.__hjEvents;
+                    const subs = { data: [], item: [], el: [] };
+                    const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+                    const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+                    W.__hjEvents = ev;
+                    const after = {
+                        parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+                        newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+                        createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+                    };
+                    const hook = () => {
+                        Object.keys(after).forEach(name => {
+                            const orig = W[name];
+                            if (typeof orig !== 'function') return;
+                            const fn = after[name];
+                            W[name] = function () {
+                                const r = orig.apply(this, arguments);
+                                try { fn(arguments, r); } catch (e) { /* nic */ }
+                                return r;
+                            };
+                            delete after[name];
+                        });
+                        if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+                    };
+                    let tries = 0;
+                    hook();
+                    return ev;
+                }
 
                 const KEY = 'menedzer_toreb_v1';
                 const COLS = 7;             // kolumn w torbie
@@ -1548,8 +1635,14 @@
                     draggable(sorter, sorter.querySelector('.mts-head'), () => {
                         cfg.sorter.x = sorter.offsetLeft; cfg.sorter.y = sorter.offsetTop; save();
                     });
-                    // odświeżanie, gdy przedmioty w torbach się zmieniają (użycie, łup, sklep)
-                    setInterval(() => renderSorter(false), 700);
+                    // odświeżanie, gdy gra przyśle zmienione przedmioty (użycie, łup, sklep) – zbiorczo, raz na klatkę
+                    let queued = false;
+                    hjEvents().on('item', () => {
+                        if (queued) return;
+                        queued = true;
+                        requestAnimationFrame(() => { queued = false; renderSorter(false); });
+                    });
+                    setInterval(() => renderSorter(false), 5000); // zapasowo
                 }
 
                 function setSorterOpen(open) {
@@ -2030,6 +2123,40 @@
             (function () {
                 'use strict';
 
+                // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+                // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+                // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+                function hjEvents() {
+                    const W = window;
+                    if (W.__hjEvents) return W.__hjEvents;
+                    const subs = { data: [], item: [], el: [] };
+                    const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+                    const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+                    W.__hjEvents = ev;
+                    const after = {
+                        parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+                        newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+                        createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+                    };
+                    const hook = () => {
+                        Object.keys(after).forEach(name => {
+                            const orig = W[name];
+                            if (typeof orig !== 'function') return;
+                            const fn = after[name];
+                            W[name] = function () {
+                                const r = orig.apply(this, arguments);
+                                try { fn(arguments, r); } catch (e) { /* nic */ }
+                                return r;
+                            };
+                            delete after[name];
+                        });
+                        if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+                    };
+                    let tries = 0;
+                    hook();
+                    return ev;
+                }
+
                 // ---------- ustawienia (jak w ustawieniach ramek na NI) ----------
                 // frame: styl ramki 0..6 (wiersz obrazka ramek), frameUrl: własny obrazek ramek (pusty = obrazek gry)
                 // overlay: nakładka 0 = brak, 1..6 = nakładki gry, overlayUrl: własny obrazek nakładek
@@ -2372,7 +2499,8 @@
                         styleRef = style;
                         // nakładki: oznaczanie przedmiotów poziomem ulepszenia (nowe przedmioty, zmiany ulepszeń)
                         markAll();
-                        setInterval(markAll, 1000);
+                        // każdy nowy kafelek przedmiotu oznaczamy od razu przy jego tworzeniu przez grę (bez ciągłego przeglądania)
+                        hjEvents().on('el', (el, it) => markItem(el, it));
                         loadNiRules(style); // odświeżenie reguł NI z serwera gry (i zapis do pamięci)
                         const tip = document.getElementById('tip');
                         if (tip) hookTip(tip);
@@ -2673,17 +2801,17 @@
                 // 24 torby, 25 błogosławieństwa, 26 ulepszenia, 32 teleporty.
                 const KINDS = [
                     { label: 'Mikstury (leczące)', test: (it, d) => +it.cl === 21 || /^(mikstur|lecz)/.test(d.type) },
-                    { label: 'Questowe', test: (it, d) => /quest/.test(d.type) || /quest/.test(d.text) },
+                    { label: 'Questowe', test: (it, d) => 'quest' in d.st || /quest/.test(d.type) },
                     { label: 'Konsumpcyjne', test: (it, d) => +it.cl === 16 || /^konsumpcyjn/.test(d.type) },
                     { label: 'Klucze', test: (it, d) => +it.cl === 18 || /^klucz/.test(d.type) },
                     { label: 'Torby', test: (it, d) => +it.cl === 24 || /^torb/.test(d.type) },
                     { label: 'Złoto', test: (it, d) => /^złot/.test(d.type) },
                     { label: 'Ulepszenia', test: (it, d) => +it.cl === 26 || /^ulepszen/.test(d.type) },
-                    { label: 'Związane', test: (it, d) => /związan/.test(d.text) },
-                    { label: 'Legendarne', test: (it, d) => /legendarn/.test(d.text) },
-                    { label: 'Heroiczne', test: (it, d) => /heroiczn/.test(d.text) },
-                    { label: 'Unikatowe', test: (it, d) => /unikat/.test(d.text) },
-                    { label: 'Ulepszone', test: (it, d) => /ulepszon/.test(d.text) },
+                    { label: 'Związane', test: (it, d) => 'soulbound' in d.st || 'permbound' in d.st },
+                    { label: 'Legendarne', test: (it, d) => d.rarity === 'legendary' },
+                    { label: 'Heroiczne', test: (it, d) => d.rarity === 'heroic' },
+                    { label: 'Unikatowe', test: (it, d) => d.rarity === 'unique' },
+                    { label: 'Ulepszone', test: (it, d) => d.rarity === 'upgraded' },
                     { label: 'Strzały', test: (it, d) => /^strzał/.test(d.type) },
                     { label: 'Teleporty', test: (it, d) => +it.cl === 32 || /^teleport/.test(d.type) },
                     { label: 'Błogosławieństwa', test: (it, d) => +it.cl === 25 || /^błogosławieństw/.test(d.type) },
@@ -2712,14 +2840,46 @@
                 }
 
                 // ---------- rozpoznawanie przedmiotu ----------
-                // Z opisu (tip) bierzemy wiersz „Typ: …” oraz resztę tekstu bez nazwy przedmiotu
-                // (żeby nazwa typu „Heroiczny miecz” nie wpływała na rzadkość).
+                // Rzadkość, związanie i przedmioty questowe bierzemy z danych przedmiotu (tak jak gra),
+                // a z opisu (tip) tylko wiersz „Typ: …”.
+                function itemStats(it) {
+                    const out = {};
+                    String((it && it.stat) || '').split(';').forEach(p => {
+                        if (!p) return;
+                        const i = p.indexOf('=');
+                        out[i < 0 ? p : p.slice(0, i)] = i < 0 ? null : p.slice(i + 1);
+                    });
+                    return out;
+                }
+                const RARITIES = ['legendary', 'heroic', 'unique', 'upgraded', 'artefact'];
                 function describe(it) {
                     const flat = String(it.tip || '').replace(/<[^>]+>/g, '|');
                     const m = /Typ:\s*([^|]+)/.exec(flat);
-                    let text = flat.toLowerCase();
-                    if (it.name) text = text.split(String(it.name).toLowerCase()).join('');
-                    return { type: m ? m[1].trim().toLowerCase() : '', text };
+                    const st = itemStats(it);
+                    // nowe przedmioty mają „rarity=…”, starsze samą nazwę rzadkości jako cechę
+                    const rarity = st.rarity || RARITIES.find(r => r in st) || 'common';
+                    return { type: m ? m[1].trim().toLowerCase() : '', st, rarity };
+                }
+
+                // Te same zasady, które sprawdza gra przy wrzucaniu przedmiotu do sprzedaży – dzięki temu
+                // gra nie pokazuje okienka „nie można sprzedać” przy każdym takim przedmiocie.
+                const UNSELLABLE = [17, 19, 25, 26, 27, 28];
+                function shopTakes(it) {
+                    const shop = window.g && window.g.shop;
+                    if (!shop) return false;
+                    if (UNSELLABLE.indexOf(+it.cl) >= 0) return false;
+                    if (shop.purchase === '' || shop.purchase === undefined || shop.purchase === null) return false;
+                    if (shop.purchase !== '*' && String(shop.purchase).split(',').indexOf(String(it.cl)) < 0) return false;
+                    return true;
+                }
+                const SELL_SLOTS = 20;
+                function sellSlotsUsed() {
+                    const s = (window.g && window.g.shop && window.g.shop.s) || {};
+                    return Object.keys(s).filter(k => s[k]).length;
+                }
+                function inSell(id) {
+                    const s = (window.g && window.g.shop && window.g.shop.s) || {};
+                    return Object.keys(s).some(k => String(s[k]) === String(id));
                 }
                 function isProtected(it) {
                     const d = describe(it);
@@ -2730,15 +2890,32 @@
                 // Torba n (0–2) to wiersze 6n…6n+5. Przedmiot trafia do koszyka sprzedaży kliknięciem, tak jak ręcznie.
                 function sellBag(n) {
                     const items = (window.g && window.g.item) || {};
+                    const shop = window.g && window.g.shop;
+                    if (!shop) return;
+                    if (shop.purchase === '' || shop.purchase === undefined || shop.purchase === null) {
+                        say('Ten kupiec niczego nie skupuje');
+                        return;
+                    }
+                    let added = 0, skipped = 0, full = false;
                     Object.keys(items).forEach(id => {
                         const it = items[id];
                         if (!it || it.loc !== 'g' || +it.st !== 0) return;
                         if (Math.floor(+it.y / 6) !== n) return;
                         const el = document.getElementById('item' + id);
                         if (!el || !el.parentElement || el.parentElement.id !== 'bag') return;
-                        if (isProtected(it)) return;
+                        if (isProtected(it) || inSell(id)) return;
+                        if (!shopTakes(it)) { skipped++; return; }
+                        if (sellSlotsUsed() >= SELL_SLOTS) { full = true; return; }
                         el.click();
+                        added++;
                     });
+                    if (skipped || full) {
+                        say('Do sprzedaży: ' + added + (skipped ? ', pominięto ' + skipped + ' (tego kupiec nie skupuje albo nie da się tego sprzedać)' : '') +
+                            (full ? ' – koszyk sprzedaży jest pełny (20 miejsc)' : ''));
+                    }
+                }
+                function say(t) {
+                    try { if (typeof window.message === 'function') window.message(t); } catch (e) { /* nic */ }
                 }
 
                 // ---------- okno ustawień (szata menedżera H) ----------
@@ -2954,15 +3131,23 @@
 
                 // ---------- atak ----------
                 const W = window;
+                // Rodzaje NPC, które gra pozwala zaatakować (jak w menu prawego przycisku): 2, 3 i 9.
+                const ATTACKABLE = [2, 3, 9];
                 function adjacentMonster() {
                     const h = W.hero, npcs = (W.g && W.g.npc) || {};
                     if (!h) return null;
+                    const hx = +(h.rx !== undefined ? h.rx : h.x), hy = +(h.ry !== undefined ? h.ry : h.y);
+                    let best = null, bestD = 99;
                     for (const id in npcs) {
                         const n = npcs[id];
-                        if (!n || (+n.type !== 2 && +n.type !== 3)) continue; // 2, 3 = potwory
-                        if (Math.abs(h.rx - n.x) <= 1 && Math.abs(h.ry - n.y) <= 1) return { id, n };
+                        if (!n || ATTACKABLE.indexOf(+n.type) < 0) continue;
+                        const dx = Math.abs(hx - n.x), dy = Math.abs(hy - n.y);
+                        if (dx > 1 || dy > 1) continue;
+                        // najbliższy: najpierw ten sam kafelek, potem obok (góra/dół/bok), na końcu po skosie
+                        const d = dx + dy;
+                        if (d < bestD) { best = { id, n }; bestD = d; }
                     }
-                    return null;
+                    return best;
                 }
                 function attack(turnBased) {
                     const m = adjacentMonster();
@@ -3045,6 +3230,40 @@
             start: function () {
             (function () {
                 'use strict';
+
+                // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+                // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+                // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+                function hjEvents() {
+                    const W = window;
+                    if (W.__hjEvents) return W.__hjEvents;
+                    const subs = { data: [], item: [], el: [] };
+                    const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+                    const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+                    W.__hjEvents = ev;
+                    const after = {
+                        parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+                        newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+                        createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+                    };
+                    const hook = () => {
+                        Object.keys(after).forEach(name => {
+                            const orig = W[name];
+                            if (typeof orig !== 'function') return;
+                            const fn = after[name];
+                            W[name] = function () {
+                                const r = orig.apply(this, arguments);
+                                try { fn(arguments, r); } catch (e) { /* nic */ }
+                                return r;
+                            };
+                            delete after[name];
+                        });
+                        if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+                    };
+                    let tries = 0;
+                    hook();
+                    return ev;
+                }
 
                 const KEY = 'filtr_lupow_v1';
                 const W = window;
@@ -3157,9 +3376,12 @@
                         const ret = orig.apply(this, arguments);
                         try {
                             // „Nie działaj w grupie”: w grupie zostawiamy łup całkowicie graczowi
-                            if (item && !(cfg.offInParty && W.g.party)) {
+                            // tylko łup z walki (gra i tak wywołuje lootItem tylko dla walki – to zabezpieczenie na przyszłość)
+                            const fightLoot = W.g.loots && (!W.g.loots.source || W.g.loots.source === 'fight');
+                            if (item && fightLoot && !(cfg.offInParty && W.g.party)) {
                                 if (wanted(item)) {
-                                    if (W.g.party && fitsMyProfession(item)) {
+                                    // „Bardzo chcę” gra pokazuje tylko przy łupie grupowym (init > 1)
+                                    if (W.g.party && +W.g.loots.init > 1 && fitsMyProfession(item)) {
                                         moveLoot(item.id, 'must');
                                         W.setStateOnOneLootItem(item.id, 2);
                                     }
@@ -3373,7 +3595,9 @@
                     if (!hookLoot() && !(W.lootItem && W.lootItem.__fl)) return;
                     clearInterval(timer);
                     buildPanel();
-                    setInterval(sync, 2000); // np. dołączenie do grupy zmienia podpis „grupa – wył.”
+                    // dołączenie do grupy / wyjście z niej zmienia podpis „grupa – pauza”
+                    hjEvents().on('data', d => { if ('party' in d) setTimeout(sync, 0); });
+                    setInterval(sync, 10000); // zapasowo
                 }, 500);
 
                 // dostęp dla menedżera dodatków
@@ -3636,10 +3860,11 @@
 
                 const round = (v, d) => { const m = Math.pow(10, d); return Math.round(v * m) / m; };
 
-                // Procent poziomu, jaki daje `gain` doświadczenia (próg poziomu n to n^4).
+                // Procent poziomu, jaki daje `gain` doświadczenia (progi jak w grze: poziom^4 + 10, na 1. poziomie od zera).
                 function percentOfLevel(gain) {
                     const h = W.hero;
-                    const from = Math.pow(h.lvl - 1, 4), to = Math.pow(h.lvl, 4);
+                    const lvl = +h.lvl || 1;
+                    const from = lvl <= 1 ? 0 : Math.round(Math.pow(lvl - 1, 4) + 10), to = Math.round(Math.pow(lvl, 4) + 10);
                     const span = to - from;
                     if (!span) return 0;
                     const before = round((h.exp - from) / span * 100, 5);
@@ -3709,8 +3934,47 @@
             (function () {
                 'use strict';
 
+                // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+                // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+                // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+                function hjEvents() {
+                    const W = window;
+                    if (W.__hjEvents) return W.__hjEvents;
+                    const subs = { data: [], item: [], el: [] };
+                    const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+                    const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+                    W.__hjEvents = ev;
+                    const after = {
+                        parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+                        newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+                        createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+                    };
+                    const hook = () => {
+                        Object.keys(after).forEach(name => {
+                            const orig = W[name];
+                            if (typeof orig !== 'function') return;
+                            const fn = after[name];
+                            W[name] = function () {
+                                const r = orig.apply(this, arguments);
+                                try { fn(arguments, r); } catch (e) { /* nic */ }
+                                return r;
+                            };
+                            delete after[name];
+                        });
+                        if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+                    };
+                    let tries = 0;
+                    hook();
+                    return ev;
+                }
+
                 const W = window;
                 const round1 = v => Math.round(v * 10) / 10;
+                // progi doświadczenia tak jak liczy je gra: poziom^4 + 10 (na 1. poziomie od zera)
+                function expRange(lvl) {
+                    lvl = +lvl || 1;
+                    return { from: lvl <= 1 ? 0 : Math.round(Math.pow(lvl - 1, 4) + 10), to: Math.round(Math.pow(lvl, 4) + 10) };
+                }
 
                 function makeLabel(bar, id) {
                     const s = document.createElement('span');
@@ -3724,15 +3988,18 @@
                     const hp = makeLabel(life, 'pnp-hp');
                     const xp = makeLabel(exp, 'pnp-exp');
                     let lastHp = '', lastXp = '';
-                    setInterval(() => {
+                    const update = () => {
                         const h = W.hero;
                         if (!h || !h.maxhp) return;
-                        const from = Math.pow(h.lvl - 1, 4), to = Math.pow(h.lvl, 4);
+                        const r = expRange(h.lvl);
                         const hpTxt = round1(h.hp / h.maxhp * 100) + '%';
-                        const xpTxt = round1(to > from ? (h.exp - from) / (to - from) * 100 : 0) + '%';
+                        const xpTxt = round1(Math.min(1, Math.max(0, r.to > r.from ? (h.exp - r.from) / (r.to - r.from) : 0)) * 100) + '%';
                         if (hpTxt !== lastHp) { hp.textContent = hpTxt; lastHp = hpTxt; }
                         if (xpTxt !== lastXp) { xp.textContent = xpTxt; lastXp = xpTxt; }
-                    }, 200);
+                    };
+                    update();
+                    // odświeżamy tylko wtedy, gdy serwer przyśle nowe dane postaci
+                    hjEvents().on('data', d => { if (d.h) update(); });
                 }
 
                 const timer = setInterval(() => {
@@ -3751,6 +4018,40 @@
             start: function () {
             (function () {
                 'use strict';
+
+                // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+                // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+                // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+                function hjEvents() {
+                    const W = window;
+                    if (W.__hjEvents) return W.__hjEvents;
+                    const subs = { data: [], item: [], el: [] };
+                    const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+                    const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+                    W.__hjEvents = ev;
+                    const after = {
+                        parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+                        newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+                        createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+                    };
+                    const hook = () => {
+                        Object.keys(after).forEach(name => {
+                            const orig = W[name];
+                            if (typeof orig !== 'function') return;
+                            const fn = after[name];
+                            W[name] = function () {
+                                const r = orig.apply(this, arguments);
+                                try { fn(arguments, r); } catch (e) { /* nic */ }
+                                return r;
+                            };
+                            delete after[name];
+                        });
+                        if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+                    };
+                    let tries = 0;
+                    hook();
+                    return ev;
+                }
 
                 const W = window;
                 const KEY = 'ostatnia_walka_v1';     // zapisywana jest TYLKO ostatnia walka (każda nowa nadpisuje poprzednią)
@@ -3991,8 +4292,9 @@
                     if (!pvp || !document.body) return;
                     clearInterval(timer);
                     pvp.addEventListener('contextmenu', onRightClick);
-                    // w trakcie walki co sekundę zapisujemy jej dziennik (także gdy postać zginie i gra się odświeży)
-                    setInterval(snapshot, 1000);
+                    // zapis dziennika po każdej porcji danych walki z serwera (także gdy postać zginie i gra się odświeży)
+                    hjEvents().on('data', d => { if (d.f) setTimeout(snapshot, 150); });
+                    setInterval(snapshot, 3000); // zapasowo
                 }, 500);
 
                 W.OstatniaWalka = { snapshot, loadSaved, showSaved };
@@ -4027,10 +4329,44 @@
         {
             id: 'new_depo',
             name: 'New Depo',
-            desc: 'Depozyt: zamiana miejscami, łączenie stosów, sortowanie, wyszukiwanie, zaznaczanie grup i przydziały zakładek (przycisk ND).',
+            desc: 'Depozyt prywatny i klanowy: zamiana miejscami, łączenie stosów, sortowanie, wyszukiwanie, zaznaczanie grup; w prywatnym także przydziały zakładek (przycisk ND).',
             start: function () {
             (function () {
                 'use strict';
+
+                // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+                // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+                // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+                function hjEvents() {
+                    const W = window;
+                    if (W.__hjEvents) return W.__hjEvents;
+                    const subs = { data: [], item: [], el: [] };
+                    const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+                    const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+                    W.__hjEvents = ev;
+                    const after = {
+                        parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+                        newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+                        createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+                    };
+                    const hook = () => {
+                        Object.keys(after).forEach(name => {
+                            const orig = W[name];
+                            if (typeof orig !== 'function') return;
+                            const fn = after[name];
+                            W[name] = function () {
+                                const r = orig.apply(this, arguments);
+                                try { fn(arguments, r); } catch (e) { /* nic */ }
+                                return r;
+                            };
+                            delete after[name];
+                        });
+                        if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+                    };
+                    let tries = 0;
+                    hook();
+                    return ev;
+                }
 
                 // ===================== stałe =====================
                 const KEY = 'new_depo_v1';
@@ -4087,7 +4423,14 @@
                     return out;
                 }
 
-                const depoOpen = () => !!(window.g && window.g.depo && window.g.depo.vis && !window.g.depo.clan);
+                const depoOpen = () => !!(window.g && window.g.depo && window.g.depo.vis);
+                // depozyt klanowy: przedmioty mają loc „c” i gra używa poleceń clan&a=depo&op=item_…
+                const isClan = () => !!(window.g && window.g.depo && window.g.depo.clan);
+                const DLOC = () => (isClan() ? 'c' : 'd');
+                function depoCmd(op, id, x, y) {
+                    const xy = (x === undefined ? '' : '&x=' + x + '&y=' + y);
+                    return isClan() ? 'clan&a=depo&op=item_' + op + '&id=' + id + xy : 'depo&' + op + '=' + id + xy;
+                }
                 const isActive = () => cfg.enabled && depoOpen();
 
                 // Współrzędne: „serwerowe" (x, y) jak w g.item oraz „ekranowe" (dx, row):
@@ -4105,15 +4448,19 @@
                 function depoItems() {
                     const g = window.g;
                     if (!g || !g.item) return [];
-                    return Object.values(g.item).filter(it => it && it.loc === 'd');
+                    return Object.values(g.item).filter(it => it && it.loc === DLOC());
                 }
                 function itemDisp(it) { return toDisp(it.x, it.y); }
 
                 function sectionEls() { return Array.from(document.querySelectorAll('#depo-sections .d-section')); }
                 function unlockedTabs() {
                     const els = sectionEls();
-                    if (els.length) return els.filter(e => !e.classList.contains('notExists') && !e.classList.contains('depoUpgrade')).length;
-                    return Math.max(1, +(window.g.depo.size || 1));
+                    let n = els.length
+                        ? els.filter(e => !e.classList.contains('notExists') && !e.classList.contains('depoUpgrade')).length
+                        : Math.max(1, +(window.g.depo.size || 1));
+                    // w klanowym tylko zakładki, które ranga pozwala oglądać
+                    if (isClan() && +window.g.depo.visibleTabs > 0) n = Math.min(n, +window.g.depo.visibleTabs);
+                    return n;
                 }
                 function tabUsable(tab) {
                     if (tab < 0 || tab >= TABS || tab >= unlockedTabs()) return false;
@@ -4184,22 +4531,22 @@
 
                 function moveInDepo(id, dx, row) {
                     const s = toSrv(dx, row);
-                    return verified('depo&move=' + id + '&x=' + s.x + '&y=' + s.y, () => {
+                    return verified(depoCmd('move', id, s.x, s.y), () => {
                         const it = window.g.item[id];
-                        return !!it && it.loc === 'd' && +it.x === s.x && +it.y === s.y;
+                        return !!it && it.loc === DLOC() && +it.x === s.x && +it.y === s.y;
                     }, id);
                 }
                 function depoToBag(id, bx, by) {
-                    return verified('depo&get=' + id + '&x=' + bx + '&y=' + by, () => {
+                    return verified(depoCmd('get', id, bx, by), () => {
                         const it = window.g.item[id];
                         return !!it && it.loc === 'g';
                     }, id);
                 }
                 function bagToDepo(id, dx, row) {
                     const s = toSrv(dx, row);
-                    return verified('depo&put=' + id + '&x=' + s.x + '&y=' + s.y, () => {
+                    return verified(depoCmd('put', id, s.x, s.y), () => {
                         const it = window.g.item[id];
-                        return !!it && it.loc === 'd' && +it.x === s.x && +it.y === s.y;
+                        return !!it && it.loc === DLOC() && +it.x === s.x && +it.y === s.y;
                     }, id);
                 }
 
@@ -4551,6 +4898,7 @@
 
                 function startRules() {
                     if (busy) { abortFlag = true; msg('New Depo: przerywam…'); return; }
+                    if (isClan()) { msg('New Depo: przydziały zakładek działają tylko w depozycie prywatnym'); return; }
                     let p;
                     try { p = planRules(); } catch (e) { msg('New Depo: ' + e.message); return; }
                     if (!p.moves.length) {
@@ -4695,7 +5043,7 @@
                 }
                 function clearSelection() { selected.clear(); paintSelection(); }
                 function paintSelection() {
-                    [...selected].forEach(id => { const it = window.g.item[id]; if (!it || it.loc !== 'd') selected.delete(id); });
+                    [...selected].forEach(id => { const it = window.g.item[id]; if (!it || it.loc !== DLOC()) selected.delete(id); });
                     document.querySelectorAll('#depo-items .item').forEach(el => {
                         el.classList.toggle('dp-sel', selected.has(el.id.slice(4)));
                     });
@@ -4832,10 +5180,10 @@
 
                 // Przechwycenie ruchu wysłanego przez grę po upuszczeniu przedmiotu w depozycie.
                 function interceptMove(task) {
-                    const m = /^depo&move=(\d+)&x=(\d+)&y=(\d+)$/.exec(task);
+                    const m = /^(?:depo&move=(\d+)|clan&a=depo&op=item_move&id=(\d+))&x=(\d+)&y=(\d+)$/.exec(task);
                     if (!m) return false;
-                    const id = m[1];
-                    const target = toDisp(+m[2], +m[3]);
+                    const id = m[1] || m[2];
+                    const target = toDisp(+m[3], +m[4]);
                     const it = window.g.item[id];
                     if (!it) return false;
 
@@ -5186,6 +5534,8 @@
                     const show = isActive() && depo && depo.offsetParent !== null;
                     bar.style.display = show ? 'flex' : 'none';
                     if (!show) return;
+                    const l2 = bar.querySelector('.dp-line2');
+                    if (l2) l2.style.display = isClan() ? 'none' : '';
                     if (barDragging()) return;
                     const r = depo.getBoundingClientRect();
                     let left, top;
@@ -5276,20 +5626,26 @@
                     buildSettings();
                     bindDrag();
                     bindMouse();
-                    setInterval(() => {
+                    // Pętla odświeżania działa tylko wtedy, gdy depozyt jest otwarty. Uruchamia ją otwarcie depozytu
+                    // (dane „depo” / „clan_depo” z serwera), a po zamknięciu okna sama się zatrzymuje.
+                    let loop = null;
+                    const tick = () => {
                         placeBar();
-                        if (depoOpen()) { paintSelection(); if (searchText) paintSearch(); paintRulesLine(); }
-                        else {
-                            if (selected.size) selected.clear();
-                            if (searchText) {
-                                searchText = '';
-                                const q = bar && bar.querySelector('.dp-q');
-                                if (q) q.value = '';
-                                if (searchInfo) searchInfo.textContent = '';
-                                paintSearch(); // zdejmuje przyciemnienie i liczniki z kart
-                            }
+                        if (depoOpen()) { paintSelection(); if (searchText) paintSearch(); paintRulesLine(); return; }
+                        if (selected.size) selected.clear();
+                        if (searchText) {
+                            searchText = '';
+                            const q = bar && bar.querySelector('.dp-q');
+                            if (q) q.value = '';
+                            if (searchInfo) searchInfo.textContent = '';
+                            paintSearch(); // zdejmuje przyciemnienie i liczniki z kart
                         }
-                    }, 300);
+                        const depo = document.getElementById('depo');
+                        if (!depo || depo.offsetParent === null) { clearInterval(loop); loop = null; }
+                    };
+                    const startLoop = () => { if (!loop) loop = setInterval(tick, 300); tick(); };
+                    hjEvents().on('data', d => { if (d.depo || d.clan_depo) setTimeout(startLoop, 0); });
+                    if (depoOpen()) startLoop();
                 }, 500);
 
                 // dostęp do testów
@@ -5441,7 +5797,7 @@
     // ===================== Menedżer dodatków =====================
     const HM_KEY = 'hmenedzer_v1';
     // Numer wersji wstawiany automatycznie przy budowaniu pliku – z nagłówka @version.
-    const HM_VERSION = '1.2.1';
+    const HM_VERSION = '1.3.0';
     const HM_REPO = 'https://github.com/Haju1337/Margonem-Dodatki-Haju';
     const HM_ICON_DEFAULT = { x: 12, y: 140 };
 

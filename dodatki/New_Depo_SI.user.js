@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         New Depo (SI)
 // @author       Haju
-// @version      1.4.0
-// @description  Prywatny depozyt: wyszukiwanie we wszystkich zakładkach, zamiana miejscami, łączenie stosów, sortowanie, zaznaczanie i przenoszenie grup.
+// @version      1.5.0
+// @description  Depozyt prywatny i klanowy: wyszukiwanie we wszystkich zakładkach, zamiana miejscami, łączenie stosów, sortowanie, zaznaczanie i przenoszenie grup.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
 // @exclude      https://www.margonem.pl/*
@@ -15,6 +15,40 @@
 
 (function () {
     'use strict';
+
+    // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+    // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+    // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+    function hjEvents() {
+        const W = window;
+        if (W.__hjEvents) return W.__hjEvents;
+        const subs = { data: [], item: [], el: [] };
+        const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+        const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+        W.__hjEvents = ev;
+        const after = {
+            parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+            newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+            createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+        };
+        const hook = () => {
+            Object.keys(after).forEach(name => {
+                const orig = W[name];
+                if (typeof orig !== 'function') return;
+                const fn = after[name];
+                W[name] = function () {
+                    const r = orig.apply(this, arguments);
+                    try { fn(arguments, r); } catch (e) { /* nic */ }
+                    return r;
+                };
+                delete after[name];
+            });
+            if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+        };
+        let tries = 0;
+        hook();
+        return ev;
+    }
 
     // ===================== stałe =====================
     const KEY = 'new_depo_v1';
@@ -71,7 +105,14 @@
         return out;
     }
 
-    const depoOpen = () => !!(window.g && window.g.depo && window.g.depo.vis && !window.g.depo.clan);
+    const depoOpen = () => !!(window.g && window.g.depo && window.g.depo.vis);
+    // depozyt klanowy: przedmioty mają loc „c” i gra używa poleceń clan&a=depo&op=item_…
+    const isClan = () => !!(window.g && window.g.depo && window.g.depo.clan);
+    const DLOC = () => (isClan() ? 'c' : 'd');
+    function depoCmd(op, id, x, y) {
+        const xy = (x === undefined ? '' : '&x=' + x + '&y=' + y);
+        return isClan() ? 'clan&a=depo&op=item_' + op + '&id=' + id + xy : 'depo&' + op + '=' + id + xy;
+    }
     const isActive = () => cfg.enabled && depoOpen();
 
     // Współrzędne: „serwerowe" (x, y) jak w g.item oraz „ekranowe" (dx, row):
@@ -89,15 +130,19 @@
     function depoItems() {
         const g = window.g;
         if (!g || !g.item) return [];
-        return Object.values(g.item).filter(it => it && it.loc === 'd');
+        return Object.values(g.item).filter(it => it && it.loc === DLOC());
     }
     function itemDisp(it) { return toDisp(it.x, it.y); }
 
     function sectionEls() { return Array.from(document.querySelectorAll('#depo-sections .d-section')); }
     function unlockedTabs() {
         const els = sectionEls();
-        if (els.length) return els.filter(e => !e.classList.contains('notExists') && !e.classList.contains('depoUpgrade')).length;
-        return Math.max(1, +(window.g.depo.size || 1));
+        let n = els.length
+            ? els.filter(e => !e.classList.contains('notExists') && !e.classList.contains('depoUpgrade')).length
+            : Math.max(1, +(window.g.depo.size || 1));
+        // w klanowym tylko zakładki, które ranga pozwala oglądać
+        if (isClan() && +window.g.depo.visibleTabs > 0) n = Math.min(n, +window.g.depo.visibleTabs);
+        return n;
     }
     function tabUsable(tab) {
         if (tab < 0 || tab >= TABS || tab >= unlockedTabs()) return false;
@@ -168,22 +213,22 @@
 
     function moveInDepo(id, dx, row) {
         const s = toSrv(dx, row);
-        return verified('depo&move=' + id + '&x=' + s.x + '&y=' + s.y, () => {
+        return verified(depoCmd('move', id, s.x, s.y), () => {
             const it = window.g.item[id];
-            return !!it && it.loc === 'd' && +it.x === s.x && +it.y === s.y;
+            return !!it && it.loc === DLOC() && +it.x === s.x && +it.y === s.y;
         }, id);
     }
     function depoToBag(id, bx, by) {
-        return verified('depo&get=' + id + '&x=' + bx + '&y=' + by, () => {
+        return verified(depoCmd('get', id, bx, by), () => {
             const it = window.g.item[id];
             return !!it && it.loc === 'g';
         }, id);
     }
     function bagToDepo(id, dx, row) {
         const s = toSrv(dx, row);
-        return verified('depo&put=' + id + '&x=' + s.x + '&y=' + s.y, () => {
+        return verified(depoCmd('put', id, s.x, s.y), () => {
             const it = window.g.item[id];
-            return !!it && it.loc === 'd' && +it.x === s.x && +it.y === s.y;
+            return !!it && it.loc === DLOC() && +it.x === s.x && +it.y === s.y;
         }, id);
     }
 
@@ -535,6 +580,7 @@
 
     function startRules() {
         if (busy) { abortFlag = true; msg('New Depo: przerywam…'); return; }
+        if (isClan()) { msg('New Depo: przydziały zakładek działają tylko w depozycie prywatnym'); return; }
         let p;
         try { p = planRules(); } catch (e) { msg('New Depo: ' + e.message); return; }
         if (!p.moves.length) {
@@ -679,7 +725,7 @@
     }
     function clearSelection() { selected.clear(); paintSelection(); }
     function paintSelection() {
-        [...selected].forEach(id => { const it = window.g.item[id]; if (!it || it.loc !== 'd') selected.delete(id); });
+        [...selected].forEach(id => { const it = window.g.item[id]; if (!it || it.loc !== DLOC()) selected.delete(id); });
         document.querySelectorAll('#depo-items .item').forEach(el => {
             el.classList.toggle('dp-sel', selected.has(el.id.slice(4)));
         });
@@ -816,10 +862,10 @@
 
     // Przechwycenie ruchu wysłanego przez grę po upuszczeniu przedmiotu w depozycie.
     function interceptMove(task) {
-        const m = /^depo&move=(\d+)&x=(\d+)&y=(\d+)$/.exec(task);
+        const m = /^(?:depo&move=(\d+)|clan&a=depo&op=item_move&id=(\d+))&x=(\d+)&y=(\d+)$/.exec(task);
         if (!m) return false;
-        const id = m[1];
-        const target = toDisp(+m[2], +m[3]);
+        const id = m[1] || m[2];
+        const target = toDisp(+m[3], +m[4]);
         const it = window.g.item[id];
         if (!it) return false;
 
@@ -1170,6 +1216,8 @@
         const show = isActive() && depo && depo.offsetParent !== null;
         bar.style.display = show ? 'flex' : 'none';
         if (!show) return;
+        const l2 = bar.querySelector('.dp-line2');
+        if (l2) l2.style.display = isClan() ? 'none' : '';
         if (barDragging()) return;
         const r = depo.getBoundingClientRect();
         let left, top;
@@ -1260,20 +1308,26 @@
         buildSettings();
         bindDrag();
         bindMouse();
-        setInterval(() => {
+        // Pętla odświeżania działa tylko wtedy, gdy depozyt jest otwarty. Uruchamia ją otwarcie depozytu
+        // (dane „depo” / „clan_depo” z serwera), a po zamknięciu okna sama się zatrzymuje.
+        let loop = null;
+        const tick = () => {
             placeBar();
-            if (depoOpen()) { paintSelection(); if (searchText) paintSearch(); paintRulesLine(); }
-            else {
-                if (selected.size) selected.clear();
-                if (searchText) {
-                    searchText = '';
-                    const q = bar && bar.querySelector('.dp-q');
-                    if (q) q.value = '';
-                    if (searchInfo) searchInfo.textContent = '';
-                    paintSearch(); // zdejmuje przyciemnienie i liczniki z kart
-                }
+            if (depoOpen()) { paintSelection(); if (searchText) paintSearch(); paintRulesLine(); return; }
+            if (selected.size) selected.clear();
+            if (searchText) {
+                searchText = '';
+                const q = bar && bar.querySelector('.dp-q');
+                if (q) q.value = '';
+                if (searchInfo) searchInfo.textContent = '';
+                paintSearch(); // zdejmuje przyciemnienie i liczniki z kart
             }
-        }, 300);
+            const depo = document.getElementById('depo');
+            if (!depo || depo.offsetParent === null) { clearInterval(loop); loop = null; }
+        };
+        const startLoop = () => { if (!loop) loop = setInterval(tick, 300); tick(); };
+        hjEvents().on('data', d => { if (d.depo || d.clan_depo) setTimeout(startLoop, 0); });
+        if (depoOpen()) startLoop();
     }, 500);
 
     // dostęp do testów

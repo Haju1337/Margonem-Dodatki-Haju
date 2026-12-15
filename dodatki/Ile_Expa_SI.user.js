@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ile expa (SI)
 // @author       Haju
-// @version      1.0.0
+// @version      1.0.1
 // @description  Po walce pokazuje zdobyte doświadczenie także w procentach poziomu; żółte komunikaty gry wyświetla wyżej, żeby nie zasłaniały środka mapy.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -21,10 +21,11 @@
 
     const round = (v, d) => { const m = Math.pow(10, d); return Math.round(v * m) / m; };
 
-    // Procent poziomu, jaki daje `gain` doświadczenia (próg poziomu n to n^4).
+    // Procent poziomu, jaki daje `gain` doświadczenia (progi jak w grze: poziom^4 + 10, na 1. poziomie od zera).
     function percentOfLevel(gain) {
         const h = W.hero;
-        const from = Math.pow(h.lvl - 1, 4), to = Math.pow(h.lvl, 4);
+        const lvl = +h.lvl || 1;
+        const from = lvl <= 1 ? 0 : Math.round(Math.pow(lvl - 1, 4) + 10), to = Math.round(Math.pow(lvl, 4) + 10);
         const span = to - from;
         if (!span) return 0;
         const before = round((h.exp - from) / span * 100, 5);

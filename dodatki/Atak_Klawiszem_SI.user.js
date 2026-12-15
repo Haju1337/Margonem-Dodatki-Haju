@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Atak klawiszem (SI)
 // @author       Haju
-// @version      1.2.1
+// @version      1.3.0
 // @description  Atak na potwora stojącego obok postaci jednym klawiszem: walka szybka albo turowa.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -70,15 +70,23 @@
 
     // ---------- atak ----------
     const W = window;
+    // Rodzaje NPC, które gra pozwala zaatakować (jak w menu prawego przycisku): 2, 3 i 9.
+    const ATTACKABLE = [2, 3, 9];
     function adjacentMonster() {
         const h = W.hero, npcs = (W.g && W.g.npc) || {};
         if (!h) return null;
+        const hx = +(h.rx !== undefined ? h.rx : h.x), hy = +(h.ry !== undefined ? h.ry : h.y);
+        let best = null, bestD = 99;
         for (const id in npcs) {
             const n = npcs[id];
-            if (!n || (+n.type !== 2 && +n.type !== 3)) continue; // 2, 3 = potwory
-            if (Math.abs(h.rx - n.x) <= 1 && Math.abs(h.ry - n.y) <= 1) return { id, n };
+            if (!n || ATTACKABLE.indexOf(+n.type) < 0) continue;
+            const dx = Math.abs(hx - n.x), dy = Math.abs(hy - n.y);
+            if (dx > 1 || dy > 1) continue;
+            // najbliższy: najpierw ten sam kafelek, potem obok (góra/dół/bok), na końcu po skosie
+            const d = dx + dy;
+            if (d < bestD) { best = { id, n }; bestD = d; }
         }
-        return null;
+        return best;
     }
     function attack(turnBased) {
         const m = adjacentMonster();

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Filtr łupów (SI)
 // @author       Haju
-// @version      1.4.0
+// @version      1.4.1
 // @description  Automatyczny wybór łupów w grupie: zaznacza „Biorę” dla wybranych rodzajów przedmiotów, resztę oddaje; opcjonalnie sam akceptuje łup. Ustawienia filtra są osobne dla każdej postaci.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -15,6 +15,40 @@
 
 (function () {
     'use strict';
+
+    // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+    // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+    // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+    function hjEvents() {
+        const W = window;
+        if (W.__hjEvents) return W.__hjEvents;
+        const subs = { data: [], item: [], el: [] };
+        const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+        const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+        W.__hjEvents = ev;
+        const after = {
+            parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+            newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+            createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+        };
+        const hook = () => {
+            Object.keys(after).forEach(name => {
+                const orig = W[name];
+                if (typeof orig !== 'function') return;
+                const fn = after[name];
+                W[name] = function () {
+                    const r = orig.apply(this, arguments);
+                    try { fn(arguments, r); } catch (e) { /* nic */ }
+                    return r;
+                };
+                delete after[name];
+            });
+            if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+        };
+        let tries = 0;
+        hook();
+        return ev;
+    }
 
     const KEY = 'filtr_lupow_v1';
     const W = window;
@@ -127,9 +161,12 @@
             const ret = orig.apply(this, arguments);
             try {
                 // „Nie działaj w grupie”: w grupie zostawiamy łup całkowicie graczowi
-                if (item && !(cfg.offInParty && W.g.party)) {
+                // tylko łup z walki (gra i tak wywołuje lootItem tylko dla walki – to zabezpieczenie na przyszłość)
+                const fightLoot = W.g.loots && (!W.g.loots.source || W.g.loots.source === 'fight');
+                if (item && fightLoot && !(cfg.offInParty && W.g.party)) {
                     if (wanted(item)) {
-                        if (W.g.party && fitsMyProfession(item)) {
+                        // „Bardzo chcę” gra pokazuje tylko przy łupie grupowym (init > 1)
+                        if (W.g.party && +W.g.loots.init > 1 && fitsMyProfession(item)) {
                             moveLoot(item.id, 'must');
                             W.setStateOnOneLootItem(item.id, 2);
                         }
@@ -343,7 +380,9 @@
         if (!hookLoot() && !(W.lootItem && W.lootItem.__fl)) return;
         clearInterval(timer);
         buildPanel();
-        setInterval(sync, 2000); // np. dołączenie do grupy zmienia podpis „grupa – wył.”
+        // dołączenie do grupy / wyjście z niej zmienia podpis „grupa – pauza”
+        hjEvents().on('data', d => { if ('party' in d) setTimeout(sync, 0); });
+        setInterval(sync, 10000); // zapasowo
     }, 500);
 
     // dostęp dla menedżera dodatków

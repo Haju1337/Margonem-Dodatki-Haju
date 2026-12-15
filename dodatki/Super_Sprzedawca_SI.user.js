@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Super Sprzedawca (SI)
 // @author       Haju
-// @version      1.2.0
+// @version      1.3.0
 // @description  W sklepie: przyciski 1, 2, 3 wrzucają do sprzedaży wszystko z wybranej torby poza chronionymi rodzajami przedmiotów (PPM na napisie – ustawienia).
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -26,17 +26,17 @@
     // 24 torby, 25 błogosławieństwa, 26 ulepszenia, 32 teleporty.
     const KINDS = [
         { label: 'Mikstury (leczące)', test: (it, d) => +it.cl === 21 || /^(mikstur|lecz)/.test(d.type) },
-        { label: 'Questowe', test: (it, d) => /quest/.test(d.type) || /quest/.test(d.text) },
+        { label: 'Questowe', test: (it, d) => 'quest' in d.st || /quest/.test(d.type) },
         { label: 'Konsumpcyjne', test: (it, d) => +it.cl === 16 || /^konsumpcyjn/.test(d.type) },
         { label: 'Klucze', test: (it, d) => +it.cl === 18 || /^klucz/.test(d.type) },
         { label: 'Torby', test: (it, d) => +it.cl === 24 || /^torb/.test(d.type) },
         { label: 'Złoto', test: (it, d) => /^złot/.test(d.type) },
         { label: 'Ulepszenia', test: (it, d) => +it.cl === 26 || /^ulepszen/.test(d.type) },
-        { label: 'Związane', test: (it, d) => /związan/.test(d.text) },
-        { label: 'Legendarne', test: (it, d) => /legendarn/.test(d.text) },
-        { label: 'Heroiczne', test: (it, d) => /heroiczn/.test(d.text) },
-        { label: 'Unikatowe', test: (it, d) => /unikat/.test(d.text) },
-        { label: 'Ulepszone', test: (it, d) => /ulepszon/.test(d.text) },
+        { label: 'Związane', test: (it, d) => 'soulbound' in d.st || 'permbound' in d.st },
+        { label: 'Legendarne', test: (it, d) => d.rarity === 'legendary' },
+        { label: 'Heroiczne', test: (it, d) => d.rarity === 'heroic' },
+        { label: 'Unikatowe', test: (it, d) => d.rarity === 'unique' },
+        { label: 'Ulepszone', test: (it, d) => d.rarity === 'upgraded' },
         { label: 'Strzały', test: (it, d) => /^strzał/.test(d.type) },
         { label: 'Teleporty', test: (it, d) => +it.cl === 32 || /^teleport/.test(d.type) },
         { label: 'Błogosławieństwa', test: (it, d) => +it.cl === 25 || /^błogosławieństw/.test(d.type) },
@@ -65,14 +65,46 @@
     }
 
     // ---------- rozpoznawanie przedmiotu ----------
-    // Z opisu (tip) bierzemy wiersz „Typ: …” oraz resztę tekstu bez nazwy przedmiotu
-    // (żeby nazwa typu „Heroiczny miecz” nie wpływała na rzadkość).
+    // Rzadkość, związanie i przedmioty questowe bierzemy z danych przedmiotu (tak jak gra),
+    // a z opisu (tip) tylko wiersz „Typ: …”.
+    function itemStats(it) {
+        const out = {};
+        String((it && it.stat) || '').split(';').forEach(p => {
+            if (!p) return;
+            const i = p.indexOf('=');
+            out[i < 0 ? p : p.slice(0, i)] = i < 0 ? null : p.slice(i + 1);
+        });
+        return out;
+    }
+    const RARITIES = ['legendary', 'heroic', 'unique', 'upgraded', 'artefact'];
     function describe(it) {
         const flat = String(it.tip || '').replace(/<[^>]+>/g, '|');
         const m = /Typ:\s*([^|]+)/.exec(flat);
-        let text = flat.toLowerCase();
-        if (it.name) text = text.split(String(it.name).toLowerCase()).join('');
-        return { type: m ? m[1].trim().toLowerCase() : '', text };
+        const st = itemStats(it);
+        // nowe przedmioty mają „rarity=…”, starsze samą nazwę rzadkości jako cechę
+        const rarity = st.rarity || RARITIES.find(r => r in st) || 'common';
+        return { type: m ? m[1].trim().toLowerCase() : '', st, rarity };
+    }
+
+    // Te same zasady, które sprawdza gra przy wrzucaniu przedmiotu do sprzedaży – dzięki temu
+    // gra nie pokazuje okienka „nie można sprzedać” przy każdym takim przedmiocie.
+    const UNSELLABLE = [17, 19, 25, 26, 27, 28];
+    function shopTakes(it) {
+        const shop = window.g && window.g.shop;
+        if (!shop) return false;
+        if (UNSELLABLE.indexOf(+it.cl) >= 0) return false;
+        if (shop.purchase === '' || shop.purchase === undefined || shop.purchase === null) return false;
+        if (shop.purchase !== '*' && String(shop.purchase).split(',').indexOf(String(it.cl)) < 0) return false;
+        return true;
+    }
+    const SELL_SLOTS = 20;
+    function sellSlotsUsed() {
+        const s = (window.g && window.g.shop && window.g.shop.s) || {};
+        return Object.keys(s).filter(k => s[k]).length;
+    }
+    function inSell(id) {
+        const s = (window.g && window.g.shop && window.g.shop.s) || {};
+        return Object.keys(s).some(k => String(s[k]) === String(id));
     }
     function isProtected(it) {
         const d = describe(it);
@@ -83,15 +115,32 @@
     // Torba n (0–2) to wiersze 6n…6n+5. Przedmiot trafia do koszyka sprzedaży kliknięciem, tak jak ręcznie.
     function sellBag(n) {
         const items = (window.g && window.g.item) || {};
+        const shop = window.g && window.g.shop;
+        if (!shop) return;
+        if (shop.purchase === '' || shop.purchase === undefined || shop.purchase === null) {
+            say('Ten kupiec niczego nie skupuje');
+            return;
+        }
+        let added = 0, skipped = 0, full = false;
         Object.keys(items).forEach(id => {
             const it = items[id];
             if (!it || it.loc !== 'g' || +it.st !== 0) return;
             if (Math.floor(+it.y / 6) !== n) return;
             const el = document.getElementById('item' + id);
             if (!el || !el.parentElement || el.parentElement.id !== 'bag') return;
-            if (isProtected(it)) return;
+            if (isProtected(it) || inSell(id)) return;
+            if (!shopTakes(it)) { skipped++; return; }
+            if (sellSlotsUsed() >= SELL_SLOTS) { full = true; return; }
             el.click();
+            added++;
         });
+        if (skipped || full) {
+            say('Do sprzedaży: ' + added + (skipped ? ', pominięto ' + skipped + ' (tego kupiec nie skupuje albo nie da się tego sprzedać)' : '') +
+                (full ? ' – koszyk sprzedaży jest pełny (20 miejsc)' : ''));
+        }
+    }
+    function say(t) {
+        try { if (typeof window.message === 'function') window.message(t); } catch (e) { /* nic */ }
     }
 
     // ---------- okno ustawień (szata menedżera H) ----------
