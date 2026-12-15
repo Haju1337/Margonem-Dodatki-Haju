@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.2.0
+// @version      1.2.1
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -5441,7 +5441,7 @@
     // ===================== Menedżer dodatków =====================
     const HM_KEY = 'hmenedzer_v1';
     // Numer wersji wstawiany automatycznie przy budowaniu pliku – z nagłówka @version.
-    const HM_VERSION = '1.2.0';
+    const HM_VERSION = '1.2.1';
     const HM_REPO = 'https://github.com/Haju1337/Margonem-Dodatki-Haju';
     const HM_ICON_DEFAULT = { x: 12, y: 140 };
 
@@ -5838,8 +5838,7 @@
             '#cfg_options select{background:' + P.slot + '!important;color:' + P.textSoft + '!important;border:1px solid ' + P.slotLine + '!important;border-radius:3px;font:12px ' + P.font + '!important}',
             '#config .changeClient{' + BTN_TXT + 'background-image:linear-gradient(180deg,' + P.head1 + ',' + P.head2 + ')!important}',
             '#config .changeClient::before{content:"NOWY INTERFEJS"}',
-            '#config .changeClient:hover{border-color:' + P.accent + ';filter:brightness(1.2)}',
-            '#base::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:380;box-shadow:inset 0 0 0 1px #000}'
+            '#config .changeClient:hover{border-color:' + P.accent + ';filter:brightness(1.2)}'
         ].join('\n');
     }
     const HM_THEMES = [
