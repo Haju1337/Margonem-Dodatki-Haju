@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Podgląd EQ (SI)
 // @author       Haju
-// @version      1.2.0
+// @version      1.2.1
 // @description  Dodaje opcję "Pokaż EQ" w menu innego gracza (mapa i walka) i otwiera okienko z jego ekwipunkiem. Zastępuje też „Pokaż ekwipunek” z innych dodatków (np. lista graczy, minimapa).
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -314,6 +314,8 @@
 
     // ---------- publiczne wejście dla przycisków menu ----------
     window.PodgladEQ = {
+        // dla innych dodatków (np. menu gracza na czacie): { id, nick, lvl, prof }
+        open(p) { if (p && p.id) openWindow(p); },
         fromOther(id) {
             const o = window.g && window.g.other && window.g.other[id];
             if (o) openWindow({ id: o.id, nick: o.nick, lvl: o.lvl, prof: o.prof });

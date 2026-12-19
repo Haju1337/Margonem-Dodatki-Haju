@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer dodatków Haju (SI)
 // @author       Haju
-// @version      1.3.0
+// @version      1.4.0
 // @description  Menedżer dodatków do Margonem by Haju
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -327,6 +327,8 @@
 
                 // ---------- publiczne wejście dla przycisków menu ----------
                 window.PodgladEQ = {
+                    // dla innych dodatków (np. menu gracza na czacie): { id, nick, lvl, prof }
+                    open(p) { if (p && p.id) openWindow(p); },
                     fromOther(id) {
                         const o = window.g && window.g.other && window.g.other[id];
                         if (o) openWindow({ id: o.id, nick: o.nick, lvl: o.lvl, prof: o.prof });
@@ -459,6 +461,8 @@
                 }
 
                 window.SzukajProfilu = {
+                    // dla innych dodatków (np. menu gracza na czacie): { id, account, nick }
+                    open(p) { openProfile(p); },
                     fromOther(id) {
                         const o = window.g && window.g.other && window.g.other[id];
                         if (o) openProfile({ id: o.id, account: o.account, nick: o.nick });
@@ -860,6 +864,27 @@
             (function () {
                 'use strict';
 
+                // ---------- rozmiar okien (skala) ----------
+                // Skala 70–150 %, zmieniana w ustawieniach albo Ctrl + kółkiem myszy nad oknem.
+                const SCALE_MIN = 0.7, SCALE_MAX = 1.5;
+                const clampScale = v => Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, +v || 1)) * 20) / 20;
+                function applyScale(el, s) {
+                    if (!el) return;
+                    el.style.transformOrigin = '0 0';
+                    el.style.scale = String(clampScale(s));
+                    // po powiększeniu okno nie może wyjechać poza ekran
+                    const r = el.getBoundingClientRect();
+                    if (r.width && r.right > window.innerWidth) el.style.left = Math.max(0, el.offsetLeft - (r.right - window.innerWidth)) + 'px';
+                    if (r.height && r.top > window.innerHeight - 40) el.style.top = Math.max(0, window.innerHeight - 40) + 'px';
+                }
+                function wheelScale(el, get, set) {
+                    el.addEventListener('wheel', e => {
+                        if (!e.ctrlKey) return;
+                        e.preventDefault(); e.stopPropagation();
+                        set(clampScale(get() + (e.deltaY < 0 ? 0.05 : -0.05)));
+                    }, { passive: false });
+                }
+
                 // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
                 // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
                 // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
@@ -904,11 +929,19 @@
 
                 // ---------- ustawienia ----------
                 function load() {
-                    const def = { sortKey: 'cl', sortDir: 'asc', sortScope: 'all', hotkey: null, quick: { x: 300, y: 80 }, open: false, win: { x: 200, y: 150 }, btn: { x: 10, y: 240 } };
+                    const def = { sortKey: 'cl', sortDir: 'asc', sortScope: 'all', hotkey: null, quick: { x: 300, y: 80 }, open: false, win: { x: 200, y: 150 }, btn: { x: 10, y: 240 }, scale: 1 };
                     try { return Object.assign(def, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return def; }
                 }
                 const cfg = load();
                 function save() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* nic */ } }
+                // wszystkie okna menedżera toreb (główne, szybkie wyszukiwanie, sortownik) mają wspólną skalę
+                const scaled = new Set();
+                function scaleAll() { scaled.forEach(el => { if (el.isConnected) applyScale(el, cfg.scale); else scaled.delete(el); }); }
+                function scaleWin(el) {
+                    scaled.add(el);
+                    applyScale(el, cfg.scale);
+                    wheelScale(el, () => cfg.scale, v => { cfg.scale = v; save(); scaleAll(); });
+                }
 
                 // ---------- gra ----------
                 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1260,6 +1293,7 @@
 
                     document.body.appendChild(btn);
                     document.body.appendChild(win);
+                    scaleWin(win);
 
                     const key = win.querySelector('.mt-key');
                     const dir = win.querySelector('.mt-dir');
@@ -1357,6 +1391,7 @@
                         '<div class="mt-head"><b>Szukaj w torbach</b><span class="mt-x" title="Zamknij (Esc)">✕</span></div>' +
                         '<div class="mt-qbody"><input type="text" placeholder="Nazwa przedmiotu…"><small></small></div>';
                     document.body.appendChild(quick);
+                    scaleWin(quick);
                     const qInput = quick.querySelector('input');
                     const qInfo = quick.querySelector('small');
                     let qt;
@@ -1619,6 +1654,7 @@
                         '<div class="mts-search"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 3a7 7 0 0 1 5.6 11.2l5 5-1.4 1.4-5-5A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>' +
                         '<input type="text" placeholder="Szukaj…"></div></div>';
                     document.body.appendChild(sorter);
+                    scaleWin(sorter);
 
                     sorter.querySelectorAll('.mts-tab').forEach((t, i) => t.addEventListener('click', () => {
                         cfg.sorter.tab = FILTERS[i].k; save(); renderSorter(true);
@@ -1690,7 +1726,7 @@
                 let mtUi = null;
                 window.MenedzerToreb = {
                     getCfg: () => cfg,
-                    setCfg(k, v) { cfg[k] = v; save(); if (mtUi) mtUi.sync(); },
+                    setCfg(k, v) { cfg[k] = v; save(); if (k === 'scale') scaleAll(); if (mtUi) mtUi.sync(); },
                     openWindow: () => { if (mtUi) mtUi.setOpen(true); },
                     openSorter: () => setSorterOpen(true),
                     hotkeyLabel: hk => hotkeyLabel(hk),
@@ -3231,6 +3267,27 @@
             (function () {
                 'use strict';
 
+                // ---------- rozmiar okien (skala) ----------
+                // Skala 70–150 %, zmieniana w ustawieniach albo Ctrl + kółkiem myszy nad oknem.
+                const SCALE_MIN = 0.7, SCALE_MAX = 1.5;
+                const clampScale = v => Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, +v || 1)) * 20) / 20;
+                function applyScale(el, s) {
+                    if (!el) return;
+                    el.style.transformOrigin = '0 0';
+                    el.style.scale = String(clampScale(s));
+                    // po powiększeniu okno nie może wyjechać poza ekran
+                    const r = el.getBoundingClientRect();
+                    if (r.width && r.right > window.innerWidth) el.style.left = Math.max(0, el.offsetLeft - (r.right - window.innerWidth)) + 'px';
+                    if (r.height && r.top > window.innerHeight - 40) el.style.top = Math.max(0, window.innerHeight - 40) + 'px';
+                }
+                function wheelScale(el, get, set) {
+                    el.addEventListener('wheel', e => {
+                        if (!e.ctrlKey) return;
+                        e.preventDefault(); e.stopPropagation();
+                        set(clampScale(get() + (e.deltaY < 0 ? 0.05 : -0.05)));
+                    }, { passive: false });
+                }
+
                 // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
                 // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
                 // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
@@ -3268,28 +3325,54 @@
                 const KEY = 'filtr_lupow_v1';
                 const W = window;
 
-                // Rodzaje łupów. test(item, stat-tekst) → czy przedmiot należy do rodzaju.
+                // ---------- dane przedmiotu ----------
+                function statsOf(it) {
+                    const out = {};
+                    String((it && it.stat) || '').split(';').forEach(p => {
+                        if (!p) return;
+                        const i = p.indexOf('=');
+                        out[i < 0 ? p : p.slice(0, i)] = i < 0 ? '' : p.slice(i + 1);
+                    });
+                    return out;
+                }
+                const RARITIES = ['legendary', 'heroic', 'unique', 'upgraded', 'artefact'];
+                // nowe przedmioty mają „rarity=…”, starsze samą nazwę rzadkości jako cechę
+                const rarityOf = st => st.rarity || RARITIES.find(r => r in st) || 'common';
+
+                // Rodzaje łupów. test(item, stat-tekst, cechy) → czy przedmiot należy do rodzaju.
+                // prof: przy tym rodzaju można zaznaczyć „tylko na moją profesję”.
                 const KINDS = [
-                    { k: 'legendary', label: 'Legendarne', color: '#ff6a5c', test: (it, s) => /legendary/.test(s) },
-                    { k: 'heroic', label: 'Heroiczne', color: '#5f8dff', test: (it, s) => /heroic/.test(s) },
-                    { k: 'unique', label: 'Unikatowe', color: '#5fd35a', test: (it, s) => /unique/.test(s) },
-                    { k: 'upgraded', label: 'Ulepszone', color: '#ff59af', test: (it, s) => /rarity=upgraded/.test(s) },
-                    { k: 'potions', label: 'Mikstury leczące', test: (it, s) => /fullheal|leczy|perheal/.test(s) },
-                    { k: 'arrows', label: 'Strzały', test: (it, s) => /ammo/.test(s) },
-                    { k: 'teleports', label: 'Teleporty', test: (it, s) => /teleport/.test(s) },
-                    { k: 'gold', label: 'Złoto', test: (it, s) => /gold/.test(s) },
-                    { k: 'runes', label: 'Smocze runy', test: (it, s) => /runes/.test(s) },
+                    { k: 'legendary', label: 'Legendarne', prof: true, test: (it, s, st) => rarityOf(st) === 'legendary' },
+                    { k: 'heroic', label: 'Heroiczne', prof: true, test: (it, s, st) => rarityOf(st) === 'heroic' },
+                    { k: 'unique', label: 'Unikatowe', test: (it, s, st) => rarityOf(st) === 'unique' },
+                    { k: 'upgraded', label: 'Ulepszone', test: (it, s, st) => rarityOf(st) === 'upgraded' },
+                    { k: 'potions', label: 'Mikstury leczące', test: (it, s, st) => 'leczy' in st || 'fullheal' in st || 'perheal' in st },
+                    { k: 'arrows', label: 'Strzały', prof: true, test: (it, s, st) => +it.cl === 29 || 'ammo' in st },
+                    { k: 'teleports', label: 'Teleporty', test: (it, s, st) => +it.cl === 32 || 'teleport' in st || 'custom_teleport' in st },
+                    { k: 'gold', label: 'Złoto', test: (it, s, st) => 'gold' in st },
+                    { k: 'runes', label: 'Smocze runy', test: (it, s, st) => 'runes' in st },
                     { k: 'runeStones', label: 'Kamienie runiczne', test: (it, s) => s.indexOf('Jeden ze składników legendarnej zbroi wykuwanej przez krasnoludy') >= 0 },
                     { k: 'blessings', label: 'Błogosławieństwa', test: (it, s) => /ttl/.test(s) },
-                    { k: 'bags', label: 'Torby', test: (it, s) => /bag/.test(s) }
+                    { k: 'bags', label: 'Torby', test: (it, s, st) => +it.cl === 24 || 'bag' in st },
+                    { k: 'neutral', label: 'Neutralne', test: it => +it.cl === 15 },
+                    { k: 'keys', label: 'Klucze', test: it => +it.cl === 18 },
+                    { k: 'talismans', label: 'Talizmany', test: it => +it.cl === 22 }
                 ];
 
                 // ---------- ustawienia ----------
                 // Ustawienia filtra (co zbierać, cena, akceptacja, grupa) są osobne dla każdej postaci: klucz KEY_<id postaci>.
                 // Wspólne (KEY) zostają tylko położenie panelu i to, czy jest rozwinięty.
-                const RULES = ['usePrice', 'minPrice', 'take', 'autoAccept', 'offInParty'];
+                // acceptMode: 'off' | 'solo' | 'grp' | 'always' – kiedy akceptować łup automatycznie
+                // mustOn: w grupie zaznaczać „Bardzo chcę”; mustAll: dla wszystkich chcianych, a nie tylko dla mojej profesji
+                // profOnly: { rodzaj: true } – tylko przedmioty na moją profesję;
+                // white / black: nazwy (lub ich fragmenty) zawsze brane / nigdy nie brane; groupLegend: w grupie przy legendzie tylko legenda
+                const RULES = ['usePrice', 'minPrice', 'take', 'acceptMode', 'offInParty', 'mustOn', 'mustAll',
+                    'profOnly', 'white', 'black', 'groupLegend'];
+                const ACCEPT_MODES = [['off', 'Wyłączona'], ['solo', 'Tylko solo'], ['grp', 'Tylko w grupie'], ['always', 'Zawsze']];
                 function defaults() {
-                    const def = { usePrice: false, minPrice: 0, take: {}, autoAccept: false, offInParty: false, panel: { x: 70, y: 15 }, open: false };
+                    const def = { usePrice: false, minPrice: 0, take: {}, acceptMode: 'off', offInParty: false, mustOn: true, mustAll: false,
+                        profOnly: {}, white: [], black: [], groupLegend: false,
+                        panel: { x: 70, y: 15 }, open: false, scale: 1 };
                     KINDS.forEach(k => { def.take[k.k] = false; });
                     return def;
                 }
@@ -3298,13 +3381,18 @@
                 function readJson(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
                 function applyRules(d) {
                     if (!d) return;
+                    // dawny włącznik „Akceptuj łup automatycznie” → tryb „Tylko solo” (bezpieczniej dla grupy)
+                    if (d.acceptMode === undefined && d.autoAccept !== undefined) d = Object.assign({}, d, { acceptMode: d.autoAccept ? 'solo' : 'off' });
                     RULES.forEach(f => { if (f === 'take') cfg.take = Object.assign(defaults().take, d.take || {}); else if (d[f] !== undefined) cfg[f] = d[f]; });
+                    // tylko znane rodzaje (np. usunięte „Zwykłe” znika z zapisu)
+                    Object.keys(cfg.take).forEach(k => { if (!KINDS.some(x => x.k === k)) delete cfg.take[k]; });
                 }
                 // wspólne: panel
                 (() => {
                     const d = readJson(KEY);
                     if (d && d.panel) cfg.panel = d.panel;
                     if (d && d.open !== undefined) cfg.open = !!d.open;
+                    if (d && d.scale) cfg.scale = clampScale(d.scale);
                 })();
                 // ustawienia postaci; za pierwszym razem przejmuje dawne wspólne ustawienia (tylko jedna postać) albo stary filtr
                 function loadCharacter(id) {
@@ -3321,7 +3409,7 @@
                             if (old) {
                                 const a = old.split(',');
                                 const on = i => a[i] === 'true';
-                                d = { minPrice: parseInt(a[0], 10) || 0, usePrice: on(1), take: {}, autoAccept: on(13) };
+                                d = { minPrice: parseInt(a[0], 10) || 0, usePrice: on(1), take: {}, acceptMode: on(13) ? 'solo' : 'off' };
                                 ['legendary', 'heroic', 'unique', 'potions', 'arrows', 'teleports', 'gold', 'runes', 'runeStones', 'blessings', 'bags']
                                     .forEach((k, i) => { d.take[k] = on(i + 2); });
                             }
@@ -3332,7 +3420,7 @@
                 }
                 const save = () => {
                     try {
-                        localStorage.setItem(KEY, JSON.stringify({ panel: cfg.panel, open: !!cfg.open, rulesMoved: true }));
+                        localStorage.setItem(KEY, JSON.stringify({ panel: cfg.panel, open: !!cfg.open, scale: cfg.scale, rulesMoved: true }));
                         if (charKey) {
                             const r = {};
                             RULES.forEach(f => { r[f] = cfg[f]; });
@@ -3342,10 +3430,44 @@
                 };
 
                 // ---------- decyzja o przedmiocie ----------
-                function wanted(item) {
+                const onList = (list, name) => {
+                    const n = String(name || '').toLowerCase();
+                    return (list || []).some(e => { e = String(e || '').trim().toLowerCase(); return e && n.indexOf(e) >= 0; });
+                };
+                // czy przedmiot pasuje do zaznaczonych reguł (rodzaje, cena, mikstury)
+                function matchesRules(item) {
                     const s = String(item.stat || '');
                     if (cfg.usePrice && +item.pr >= (cfg.minPrice || 0)) return true; // cena 0 = każdy przedmiot
-                    return KINDS.some(k => cfg.take[k.k] && k.test(item, s));
+                    const st = statsOf(item);
+                    return KINDS.some(k => cfg.take[k.k] && k.test(item, s, st));
+                }
+                // „Tylko moja profesja” wyklucza przedmiot całkowicie: obce strzały / heroiki / legendy nie przejdą też
+                // przez inne zaznaczone rodzaje (np. Zwykłe, Unikaty) ani przez cenę
+                function wrongProfession(item) {
+                    if (!cfg.profOnly) return false;
+                    const s = String(item.stat || ''), st = statsOf(item);
+                    return KINDS.some(k => k.prof && cfg.take[k.k] && cfg.profOnly[k.k] && k.test(item, s, st)) && !fitsMyProfession(item);
+                }
+                // decyzja dla jednego przedmiotu; batch – cały łup (potrzebny przy „legendzie w grupie”)
+                // Rzadkości „od unikatu w górę” – mają wartość niezależnie od profesji, więc zaznaczona rzadkość
+                // bierze przedmiot nawet wtedy, gdy przy jego rodzaju (np. Strzały) jest „Tylko moja profesja”.
+                const VALUABLE = ['unique', 'upgraded', 'heroic', 'legendary'];
+                // zaznaczona rzadkość przedmiotu: 'take' – bierz, 'prof' – rzadkość ma „tylko moja profesja”, a przedmiot jest obcy, null – nie dotyczy
+                function rarityDecision(item) {
+                    const r = rarityOf(statsOf(item));
+                    if (VALUABLE.indexOf(r) < 0 || !cfg.take[r]) return null;
+                    if (cfg.profOnly && cfg.profOnly[r] && !fitsMyProfession(item)) return 'prof';
+                    return 'take';
+                }
+                // Kolejność: listy nazw → legenda w grupie → zaznaczona cenna rzadkość → „tylko moja profesja” → pozostałe rodzaje i cena
+                function wanted(item, batch) {
+                    if (onList(cfg.black, item.name)) return false;   // „nigdy nie biorę” ma pierwszeństwo
+                    if (onList(cfg.white, item.name)) return true;
+                    const rd = rarityDecision(item);
+                    if (cfg.groupLegend && W.g && W.g.party && batch && batch.some(isLegendary)) return isLegendary(item) && rd !== 'prof';
+                    if (rd === 'take') return true;
+                    if (rd === 'prof' || wrongProfession(item)) return false;
+                    return matchesRules(item);
                 }
                 function fitsMyProfession(item) {
                     let st = {};
@@ -3368,7 +3490,30 @@
                     L.want = next.want; L.not = next.not; L.must = next.must;
                 }
 
-                let sendTimer = null;
+                // ---------- automatyczna akceptacja ----------
+                function acceptNow() {
+                    const m = cfg.acceptMode;
+                    if (m === 'always') return true;
+                    if (m === 'solo') return !W.g.party;
+                    if (m === 'grp') return !!W.g.party;
+                    return false;
+                }
+                function isLegendary(item) {
+                    let st = {};
+                    try { st = W.parseItemStat(item.stat) || {}; } catch (e) { /* nic */ }
+                    return st.rarity === 'legendary' || 'legendary' in st;
+                }
+                // zabezpieczenia: przy legendzie w łupie i gdy chciane przedmioty nie zmieszczą się w torbach – nie akceptujemy sami
+                function safeToAccept(batch) {
+                    if (batch.some(isLegendary)) return { ok: false, why: 'w łupie jest legenda' };
+                    const want = batch.filter(it => wanted(it, batch)).length;
+                    const free = +W.g.freeSlots;
+                    if (!isNaN(free) && want > free) return { ok: false, why: 'za mało miejsca w torbach (' + want + ' > ' + free + ')' };
+                    return { ok: true };
+                }
+                function say(t) { try { if (typeof W.message === 'function') W.message(t); } catch (e) { /* nic */ } }
+
+                let sendTimer = null, batch = [];
                 function hookLoot() {
                     if (typeof W.lootItem !== 'function' || W.lootItem.__fl) return false;
                     const orig = W.lootItem;
@@ -3379,21 +3524,31 @@
                             // tylko łup z walki (gra i tak wywołuje lootItem tylko dla walki – to zabezpieczenie na przyszłość)
                             const fightLoot = W.g.loots && (!W.g.loots.source || W.g.loots.source === 'fight');
                             if (item && fightLoot && !(cfg.offInParty && W.g.party)) {
-                                if (wanted(item)) {
-                                    // „Bardzo chcę” gra pokazuje tylko przy łupie grupowym (init > 1)
-                                    if (W.g.party && +W.g.loots.init > 1 && fitsMyProfession(item)) {
-                                        moveLoot(item.id, 'must');
-                                        W.setStateOnOneLootItem(item.id, 2);
-                                    }
-                                } else {
-                                    moveLoot(item.id, 'not');
-                                    W.setStateOnOneLootItem(item.id, 0);
-                                }
-                                // wszystkie przedmioty z jednego łupu → jedno wysłanie wyboru
+                                batch.push(item);
+                                // wszystkie przedmioty z jednego łupu: najpierw zbieramy, potem jedna decyzja i jedno wysłanie wyboru
                                 if (!sendTimer) {
                                     sendTimer = setTimeout(() => {
                                         sendTimer = null;
-                                        try { W.sendLoots(cfg.autoAccept ? 1 : 0, false); } catch (e) { /* nic */ }
+                                        const items = batch;
+                                        batch = [];
+                                        items.forEach(it => {
+                                            if (wanted(it, items)) {
+                                                // „Bardzo chcę” gra pokazuje tylko przy łupie grupowym (init > 1)
+                                                if (cfg.mustOn && W.g.party && +W.g.loots.init > 1 && (cfg.mustAll || fitsMyProfession(it))) {
+                                                    moveLoot(it.id, 'must');
+                                                    W.setStateOnOneLootItem(it.id, 2);
+                                                }
+                                            } else {
+                                                moveLoot(it.id, 'not');
+                                                W.setStateOnOneLootItem(it.id, 0);
+                                            }
+                                        });
+                                        let fin = acceptNow();
+                                        if (fin) {
+                                            const safe = safeToAccept(items);
+                                            if (!safe.ok) { fin = false; say('Filtr łupów: nie akceptuję sam – ' + safe.why); }
+                                        }
+                                        try { W.sendLoots(fin ? 1 : 0, false); } catch (e) { /* nic */ }
                                     }, 300);
                                 }
                             }
@@ -3414,6 +3569,8 @@
                     { k: 'heroic', short: 'H', name: 'Heroiczne', label: 'Heroiki', c: '#4f8dff' },
                     { k: 'unique', short: 'U', name: 'Unikatowe', label: 'Unikaty', c: '#f3d34a' }
                 ];
+                // rodzaje z opcją „tylko na moją profesję”
+                const PROF_CHIPS = [['legendary', 'Legendy'], ['heroic', 'Heroiki'], ['arrows', 'Strzały']];
                 const TILES = [
                     { k: 'potions', name: 'Mikstury', icon: 'pot/pra_m4.gif' },
                     { k: 'arrows', name: 'Strzały', icon: 'arr/strzaly387.gif' },
@@ -3422,7 +3579,10 @@
                     { k: 'runes', name: 'Smocze runy', icon: 'sur/smocza_runa3.gif' },
                     { k: 'runeStones', name: 'Kamienie', icon: 'neu/kam9viv.gif' },
                     { k: 'blessings', name: 'Błogosł.', icon: 'ble/blo73.gif' },
-                    { k: 'bags', name: 'Torby', icon: 'bag/toolsbag.gif' }
+                    { k: 'bags', name: 'Torby', icon: 'bag/toolsbag.gif' },
+                    { k: 'neutral', name: 'Neutralne', icon: 'neu/bat_small.gif' },
+                    { k: 'keys', name: 'Klucze', icon: 'neu/klucz-kie.gif' },
+                    { k: 'talismans', name: 'Talizmany', icon: 'tal/tal85.gif' }
                 ];
                 const fmt = n => String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
                 let panel = null;
@@ -3486,7 +3646,19 @@
              font:700 13px "Segoe UI",Tahoma,Arial,sans-serif;padding:2px 0;outline:none;text-align:right}
             #fl-panel .fl-price input:focus{border-bottom-color:#ffd24a}
             #fl-panel .fl-price small{color:#c9a13a;font-weight:700}
+            #fl-panel .fl-prof{display:flex;flex-wrap:nowrap;align-items:center;gap:3px;white-space:nowrap;margin-top:6px;font-size:10px;color:#8fb397}
+            #fl-panel .fl-prof span{margin-right:2px}
+            #fl-panel .fl-prof b{font-weight:normal;padding:1px 6px;border-radius:8px;border:1px solid #2f6b3c;cursor:pointer;color:#9fc7a6}
+            #fl-panel .fl-prof b.on{background:#1f8f3c;border-color:#43d465;color:#e2ffd8}
+            #fl-panel .fl-prof b.dis{opacity:.4}
             #fl-panel .fl-sw{display:flex;align-items:center;gap:9px;padding:5px 2px;cursor:pointer}
+            #fl-panel .fl-sw.fl-sub{padding-left:18px;font-size:11px}
+            #fl-panel .fl-sw.fl-sub.dis{opacity:.4;pointer-events:none}
+            #fl-panel .fl-acc{display:flex;align-items:center;gap:8px;padding:5px 2px;color:#cfe8d2}
+            #fl-panel .fl-seg{display:flex;flex:1;border:1px solid #2f6b3c;border-radius:6px;overflow:hidden}
+            #fl-panel .fl-seg b{flex:1;text-align:center;padding:3px 2px;font-size:10px;font-weight:normal;cursor:pointer;color:#9fc7a6;border-left:1px solid #2f6b3c}
+            #fl-panel .fl-seg b:first-child{border-left:0}
+            #fl-panel .fl-seg b.on{background:#1f8f3c;color:#e2ffd8;font-weight:bold}
             #fl-panel .fl-sw > span:last-child{flex:1;color:#cfe8d2}
             #fl-panel .fl-tg{width:32px;height:17px;border-radius:9px;background:#26362a;position:relative;flex:none;transition:background .18s;box-shadow:inset 0 1px 3px rgba(0,0,0,.6)}
             #fl-panel .fl-tg::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#8aa18e;transition:left .18s,background .18s}
@@ -3515,6 +3687,8 @@
                         '<div class="fl-sec">Rzadkość</div><div class="fl-gems">' +
                         GEMS.map(g => '<div class="fl-gem" data-k="' + g.k + '" style="--c:' + g.c + '" title="' + g.name + '"><i><span>' + g.short + '</span></i><em>' + g.label + '</em></div>').join('') +
                         '</div>' +
+                        '<div class="fl-prof" title="Przy tych rodzajach biorę tylko przedmioty, które może nosić moja profesja"><span>Tylko moja profesja:</span>' +
+                        PROF_CHIPS.map(([k, l]) => '<b data-k="' + k + '">' + l + '</b>').join('') + '</div>' +
                         '<div class="fl-sec">Przedmioty</div><div class="fl-tiles">' +
                         TILES.map(t => '<div class="fl-tile" data-k="' + t.k + '" title="' + t.name + '"><img src="' + IMG + t.icon + '" alt=""><span>' + t.name + '</span></div>').join('') +
                         '</div>' +
@@ -3522,16 +3696,29 @@
                         '<div class="fl-price" title="Biorę każdy przedmiot wart co najmniej tyle (0 = wszystkie)"><span class="fl-tg"></span>' +
                         '<img src="' + IMG + 'zlo/patr_coin01.gif" alt=""><span>od</span><input type="text" class="fl-min" inputmode="numeric"><small>zł</small></div>' +
                         '<div class="fl-sec">Zachowanie</div>' +
-                        '<div class="fl-sw" data-f="autoAccept"><span class="fl-tg"></span><span>Akceptuj łup automatycznie</span></div>' +
+                        '<div class="fl-acc" title="Kiedy akceptować łup automatycznie. Nigdy sam przy legendzie ani gdy łup nie zmieści się w torbach.">' +
+                        '<span>Akceptuj sam</span><div class="fl-seg">' +
+                        ACCEPT_MODES.map(([v, l]) => '<b data-v="' + v + '">' + l.replace('Tylko ', '').replace('w grupie', 'grupa') + '</b>').join('') + '</div></div>' +
+                        '<div class="fl-sw" data-f="mustOn" title="W grupie przy chcianych przedmiotach zaznacza „Bardzo chcę”"><span class="fl-tg"></span><span>„Bardzo chcę” w grupie</span></div>' +
+                        '<div class="fl-sw fl-sub" data-f="mustAll" title="Włączone: dla wszystkich chcianych przedmiotów. Wyłączone: tylko dla przedmiotów Twojej profesji"><span class="fl-tg"></span><span>dla wszystkich (nie tylko mojej profesji)</span></div>' +
+                        '<div class="fl-sw" data-f="groupLegend" title="W grupie, gdy w łupie jest legenda, zaznacza tylko legendę, a resztę oddaje"><span class="fl-tg"></span><span>Legenda w grupie – tylko ona</span></div>' +
                         '<div class="fl-sw warn" data-f="offInParty" title="W grupie filtr niczego nie zaznacza ani nie akceptuje – łupy dzielisz ręcznie"><span class="fl-tg"></span><span>Nie działaj w grupie</span></div>' +
                         '</div></div>';
                     document.body.appendChild(panel);
+                    wheelScale(panel, () => cfg.scale, v => { cfg.scale = v; save(); applyScale(panel, v); });
 
                     panel.querySelectorAll('.fl-gem, .fl-tile').forEach(el => el.addEventListener('click', () => {
                         cfg.take[el.dataset.k] = !cfg.take[el.dataset.k]; save(); sync();
                     }));
                     panel.querySelectorAll('.fl-sw').forEach(el => el.addEventListener('click', () => {
                         cfg[el.dataset.f] = !cfg[el.dataset.f]; save(); sync();
+                    }));
+                    panel.querySelectorAll('.fl-seg b').forEach(el => el.addEventListener('click', () => {
+                        cfg.acceptMode = el.dataset.v; save(); sync();
+                    }));
+                    panel.querySelectorAll('.fl-prof b').forEach(el => el.addEventListener('click', () => {
+                        cfg.profOnly = Object.assign({}, cfg.profOnly);
+                        cfg.profOnly[el.dataset.k] = !cfg.profOnly[el.dataset.k]; save(); sync();
                     }));
                     const price = panel.querySelector('.fl-price');
                     const min = panel.querySelector('.fl-min');
@@ -3567,14 +3754,22 @@
                 // odświeża panel (także po zmianie w menedżerze dodatków)
                 function sync() {
                     if (!panel) return;
+                    applyScale(panel, cfg.scale);
                     panel.classList.toggle('open', !!cfg.open);
                     panel.querySelectorAll('.fl-gem, .fl-tile').forEach(el => el.classList.toggle('on', !!cfg.take[el.dataset.k]));
                     panel.querySelectorAll('.fl-sw').forEach(el => el.classList.toggle('on', !!cfg[el.dataset.f]));
+                    panel.querySelectorAll('.fl-seg b').forEach(el => el.classList.toggle('on', el.dataset.v === cfg.acceptMode));
+                    const sub = panel.querySelector('.fl-sub');
+                    if (sub) sub.classList.toggle('dis', !cfg.mustOn);
                     panel.querySelector('.fl-price').classList.toggle('on', !!cfg.usePrice);
                     const min = panel.querySelector('.fl-min');
                     if (document.activeElement !== min) min.value = fmt(cfg.minPrice);
+                    panel.querySelectorAll('.fl-prof b').forEach(el => {
+                        el.classList.toggle('on', !!(cfg.profOnly && cfg.profOnly[el.dataset.k]));
+                        el.classList.toggle('dis', !cfg.take[el.dataset.k]); // działa tylko przy zaznaczonym rodzaju
+                    });
 
-                    const n = KINDS.filter(k => cfg.take[k.k]).length + (cfg.usePrice ? 1 : 0);
+                    const n = KINDS.filter(k => cfg.take[k.k]).length + (cfg.usePrice ? 1 : 0) + ((cfg.white || []).length ? 1 : 0);
                     const paused = cfg.offInParty && W.g && W.g.party;
                     const st = panel.querySelector('.fl-state');
                     st.className = 'fl-state' + (paused ? ' pause' : (n ? ' on' : ''));
@@ -3602,8 +3797,9 @@
 
                 // dostęp dla menedżera dodatków
                 W.FiltrLupow = {
-                    kinds: KINDS.map(k => ({ k: k.k, label: k.label })),
+                    kinds: KINDS.map(k => ({ k: k.k, label: k.label, prof: !!k.prof })),
                     getCfg: () => cfg,
+                    acceptModes: ACCEPT_MODES,
                     set(k, v) { cfg[k] = v; save(); sync(); },
                     setTake(k, v) { cfg.take[k] = !!v; save(); sync(); },
                     wanted
@@ -4323,6 +4519,208 @@
                 obs.observe(document.documentElement, { childList: true, subtree: true });
                 // po minucie gra jest już wczytana – kończymy obserwację, styl zostaje
                 setTimeout(() => obs.disconnect(), 60000);
+            })();
+            }
+        },
+        {
+            id: 'menu_przedmiotow',
+            name: 'Menu przedmiotów',
+            desc: 'Prawy przycisk myszy na przedmiocie w torbie, ekwipunku lub depozycie: „Skopiuj nazwę” i „Skopiuj numerki” (kod przedmiotu do wklejenia na czacie).',
+            start: function () {
+            (function () {
+                'use strict';
+
+                const W = window;
+
+                function say(t) { try { if (typeof W.message === 'function') W.message(t); } catch (e) { /* nic */ } }
+                function worldName() {
+                    try { if (W.g && W.g.worldConfig && W.g.worldConfig.getWorldName) return W.g.worldConfig.getWorldName(); } catch (e) { /* nic */ }
+                    return location.hostname.split('.')[0];
+                }
+                // kopiowanie do schowka: najpierw nowym sposobem, a gdy przeglądarka nie pozwoli – starym
+                function copy(text) {
+                    const old = () => {
+                        const ta = document.createElement('textarea');
+                        ta.value = text;
+                        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+                        document.body.appendChild(ta);
+                        ta.select();
+                        let ok = false;
+                        try { ok = document.execCommand('copy'); } catch (e) { /* nic */ }
+                        ta.remove();
+                        return ok;
+                    };
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).then(() => say('Skopiowano do schowka'), () => say(old() ? 'Skopiowano do schowka' : 'Nie udało się skopiować'));
+                    } else {
+                        say(old() ? 'Skopiowano do schowka' : 'Nie udało się skopiować');
+                    }
+                }
+                const itemById = id => W.g && W.g.item && W.g.item[id];
+                // „numerki” – kod przedmiotu w tej samej postaci, jakiej używa gra (ITEM#numer.świat); wklejony na czacie pokazuje przedmiot
+                function code(it) { return 'ITEM#' + it.hid + '.' + worldName(); }
+
+                W.MenuPrzedmiotow = {
+                    copyName(id) {
+                        const it = itemById(id);
+                        if (it) copy(String(it.name || ''));
+                        try { W.hideMenu(); } catch (e) { /* nic */ }
+                    },
+                    copyCode(id) {
+                        const it = itemById(id);
+                        if (it && it.hid) copy(code(it)); else say('Ten przedmiot nie ma numeru');
+                        try { W.hideMenu(); } catch (e) { /* nic */ }
+                    }
+                };
+
+                function onMenu(e) {
+                    const el = e.target && e.target.closest && e.target.closest('.item');
+                    // tylko torby, założony ekwipunek i depozyt – inne okna gry (np. rzemiosło) mają pod prawym przyciskiem własne menu
+                    if (!el || !el.closest('#bag, #panel, #depo') || e.defaultPrevented) return;
+                    const id = parseInt(String(el.id || '').replace('item', ''), 10);
+                    const it = id && itemById(id);
+                    if (!it || typeof W.showMenu !== 'function') return;
+                    e.preventDefault();
+                    const menu = [['Skopiuj nazwę', 'window.MenuPrzedmiotow.copyName(' + id + ')']];
+                    if (it.hid) menu.push(['Skopiuj numerki', 'window.MenuPrzedmiotow.copyCode(' + id + ')']);
+                    try { W.showMenu({ target: el }, menu, true); } catch (err) { /* nic */ }
+                }
+
+                const timer = setInterval(() => {
+                    if (!(W.g && W.g.init > 4 && document.body)) return;
+                    clearInterval(timer);
+                    document.addEventListener('contextmenu', onMenu);
+                }, 500);
+            })();
+            }
+        },
+        {
+            id: 'menu_gracza_czat',
+            name: 'Menu gracza na czacie',
+            desc: 'Prawy przycisk myszy na nicku na czacie: dodaj do przyjaciół lub wrogów, zaproś do grupy, przekaż dowodzenie, a także „Wyszukaj profil” i „Pokaż EQ”, jeśli te dodatki są włączone.',
+            start: function () {
+            (function () {
+                'use strict';
+
+                // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
+                // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
+                // item – nowe lub zmienione przedmioty (newItem), el – utworzony kafelek przedmiotu (createItem)
+                function hjEvents() {
+                    const W = window;
+                    if (W.__hjEvents) return W.__hjEvents;
+                    const subs = { data: [], item: [], el: [] };
+                    const fire = (k, a, b) => subs[k].forEach(f => { try { f(a, b); } catch (e) { /* błąd dodatku nie psuje gry */ } });
+                    const ev = { on(k, f) { if (subs[k]) subs[k].push(f); } };
+                    W.__hjEvents = ev;
+                    const after = {
+                        parseInput: a => { if (a[0] && typeof a[0] === 'object') fire('data', a[0]); },
+                        newItem: a => { if (a[0] && typeof a[0] === 'object') fire('item', a[0]); },
+                        createItem: (a, r) => { if (r && r[0] && a[0]) fire('el', r[0], a[0]); }
+                    };
+                    const hook = () => {
+                        Object.keys(after).forEach(name => {
+                            const orig = W[name];
+                            if (typeof orig !== 'function') return;
+                            const fn = after[name];
+                            W[name] = function () {
+                                const r = orig.apply(this, arguments);
+                                try { fn(arguments, r); } catch (e) { /* nic */ }
+                                return r;
+                            };
+                            delete after[name];
+                        });
+                        if (Object.keys(after).length && ++tries < 200) setTimeout(hook, 300); // najwyżej ok. minuty prób
+                    };
+                    let tries = 0;
+                    hook();
+                    return ev;
+                }
+
+                const W = window;
+
+                // ---------- kim jest autor wiadomości ----------
+                // Gra przysyła z czatem „wizytówki” graczy (id, konto, poziom, profesja, nick). Zapamiętujemy je,
+                // żeby z samego nicku na czacie wiedzieć, kogo zaprosić albo czyj profil i EQ pokazać.
+                const cards = {};   // id -> wizytówka
+                const byNick = {};  // nick -> id
+                function remember(list) {
+                    Object.keys(list || {}).forEach(k => {
+                        const c = list[k];
+                        if (!c || !c.id) return;
+                        const card = cards[c.id] = Object.assign(cards[c.id] || {}, c);
+                        if (card.nick) byNick[card.nick] = c.id;
+                    });
+                }
+                function findPlayer(nick) {
+                    const id = byNick[nick];
+                    if (id && cards[id]) {
+                        const c = cards[id];
+                        return { id: +c.id, account: c.acc, nick, lvl: c.lvl, prof: c.prof };
+                    }
+                    // gracz na tej samej mapie
+                    const others = (W.g && W.g.other) || {};
+                    for (const k in others) {
+                        const o = others[k];
+                        if (o && o.nick === nick) return { id: +o.id, account: o.account, nick, lvl: o.lvl, prof: o.prof };
+                    }
+                    return { id: 0, account: 0, nick, lvl: '', prof: '' };
+                }
+
+                // ---------- akcje ----------
+                let target = null;
+                const nickParam = n => encodeURIComponent(String(n).replace(/ /g, '_'));
+                const party = () => (W.g && W.g.party) || null;
+                const iAmLeader = () => { const p = party(); return !!(p && W.hero && p[W.hero.id] && p[W.hero.id].r); };
+                const ACTIONS = {
+                    friend: p => W._g('friends&a=finvite&nick=' + nickParam(p.nick)),
+                    enemy: p => W._g('friends&a=eadd&nick=' + nickParam(p.nick)),
+                    invite: p => W._g('party&a=inv&id=' + p.id),
+                    leader: p => W._g('party&a=give&id=' + p.id),
+                    profile: p => W.SzukajProfilu && W.SzukajProfilu.open(p),
+                    eq: p => W.PodgladEQ && W.PodgladEQ.open(p)
+                };
+                W.MenuGraczaNaCzacie = {
+                    act(name) {
+                        try { W.hideMenu(); } catch (e) { /* nic */ }
+                        if (target && ACTIONS[name]) { try { ACTIONS[name](target); } catch (e) { /* nic */ } }
+                    }
+                };
+
+                function buildMenu(p) {
+                    const m = [];
+                    const item = (label, name) => m.push([label, 'window.MenuGraczaNaCzacie.act("' + name + '")']);
+                    item('Dodaj do przyjaciół', 'friend');
+                    item('Dodaj do wrogów', 'enemy');
+                    const pt = party();
+                    if (p.id) {
+                        if (!(pt && pt[p.id])) item('Zaproś do grupy', 'invite');
+                        else if (iAmLeader()) item('Przekaż dowodzenie', 'leader');
+                    }
+                    // opcje innych dodatków – tylko gdy są włączone
+                    if (W.SzukajProfilu && typeof W.SzukajProfilu.open === 'function') item('Wyszukaj profil', 'profile');
+                    if (p.id && W.PodgladEQ && typeof W.PodgladEQ.open === 'function') item('Pokaż EQ', 'eq');
+                    return m;
+                }
+
+                function onMenu(e) {
+                    const el = e.target && e.target.closest && e.target.closest('.author-section, .receiver-section');
+                    if (!el || !el.closest('#chat')) return;
+                    // moderatorzy mają pod prawym przyciskiem własne narzędzia gry – nie przeszkadzamy
+                    if (W.hero && +W.hero.uprawnienia) return;
+                    const nick = String(el.textContent || '').replace(/->|[«»,:]/g, '').trim();
+                    if (!nick || nick === 'null' || (W.hero && nick === W.hero.nick) || nick === 'System') return;
+                    if (typeof W.showMenu !== 'function') return;
+                    e.preventDefault();
+                    target = findPlayer(nick);
+                    try { W.showMenu({ target: el }, buildMenu(target), true); } catch (err) { /* nic */ }
+                }
+
+                hjEvents().on('data', d => { if (d.businessCards) remember(d.businessCards); });
+                const timer = setInterval(() => {
+                    if (!(W.g && W.g.init > 4 && document.body)) return;
+                    clearInterval(timer);
+                    document.addEventListener('contextmenu', onMenu);
+                }, 500);
             })();
             }
         },
@@ -5797,7 +6195,7 @@
     // ===================== Menedżer dodatków =====================
     const HM_KEY = 'hmenedzer_v1';
     // Numer wersji wstawiany automatycznie przy budowaniu pliku – z nagłówka @version.
-    const HM_VERSION = '1.3.0';
+    const HM_VERSION = '1.4.0';
     const HM_REPO = 'https://github.com/Haju1337/Margonem-Dodatki-Haju';
     const HM_ICON_DEFAULT = { x: 12, y: 140 };
 
@@ -5812,7 +6210,8 @@
             icon: Object.assign({}, HM_ICON_DEFAULT),
             win: null,
             tab: 'addons',
-            visible: {}
+            visible: {},
+            scale: 1
         };
         try {
             const d = Object.assign(def, JSON.parse(localStorage.getItem(HM_KEY) || '{}'));
@@ -5826,6 +6225,26 @@
         }
     }
     const hm = hmLoad();
+    // ---------- rozmiar okien (skala) ----------
+    // Skala 70–150 %, zmieniana w ustawieniach albo Ctrl + kółkiem myszy nad oknem.
+    const SCALE_MIN = 0.7, SCALE_MAX = 1.5;
+    const clampScale = v => Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, +v || 1)) * 20) / 20;
+    function applyScale(el, s) {
+        if (!el) return;
+        el.style.transformOrigin = '0 0';
+        el.style.scale = String(clampScale(s));
+        // po powiększeniu okno nie może wyjechać poza ekran
+        const r = el.getBoundingClientRect();
+        if (r.width && r.right > window.innerWidth) el.style.left = Math.max(0, el.offsetLeft - (r.right - window.innerWidth)) + 'px';
+        if (r.height && r.top > window.innerHeight - 40) el.style.top = Math.max(0, window.innerHeight - 40) + 'px';
+    }
+    function wheelScale(el, get, set) {
+        el.addEventListener('wheel', e => {
+            if (!e.ctrlKey) return;
+            e.preventDefault(); e.stopPropagation();
+            set(clampScale(get() + (e.deltaY < 0 ? 0.05 : -0.05)));
+        }, { passive: false });
+    }
 
     // ===================== Motywy =====================
     // Własne motywy autorstwa Haju – panel, czat, dolny pasek i ramka gry rysowane w całości kodem (SVG + CSS),
@@ -6353,6 +6772,8 @@
 .hm-sel,.hm-num{padding:5px 8px;border-radius:6px;border:1px solid #2a5a35;background:#07100a;color:#d9f2dc;font:12px inherit;outline:none}
 .hm-sel:focus,.hm-num:focus{border-color:#43d465}
 .hm-num{width:90px}
+.hm-range{accent-color:#2fbf55;vertical-align:middle}
+.hm-rangeval{display:inline-block;color:#9fe0ae;font-weight:bold;text-align:right}
 .hm-keys{flex-wrap:wrap}
 .hm-themes{display:flex;flex-direction:column;gap:8px}
 .hm-theme{position:relative;display:flex;gap:12px;align-items:center;padding:10px 34px 10px 10px;border-radius:10px;border:1px solid #1d3824;background:rgba(8,18,11,.6);cursor:pointer}
@@ -6587,6 +7008,7 @@ body .mt-quick small{color:#8fd39a!important}
             '<button data-tab="addons">Dodatki</button><button data-tab="themes">Motywy</button><button data-tab="settings">Ustawienia</button></div>' +
             '<div id="hm-body"></div></div>';
         document.body.appendChild(win);
+        wheelScale(win, () => hm.scale, v => { hm.scale = v; hmSave(); scaleHmWin(v); });
         win.addEventListener('mousedown', e => e.stopPropagation());
         win.addEventListener('keydown', e => { if (e.key !== 'Escape') e.stopPropagation(); });
         win.addEventListener('keyup', e => e.stopPropagation());
@@ -6619,6 +7041,7 @@ body .mt-quick small{color:#8fd39a!important}
         y = Math.max(0, Math.min(y, window.innerHeight - 40));
         win.style.left = x + 'px';
         win.style.top = y + 'px';
+        scaleHmWin(hm.scale);
     }
     function showWin(show) {
         if (!win) buildWin();
@@ -6760,6 +7183,31 @@ body .mt-quick small{color:#8fd39a!important}
         return r;
     }
     function button(label, fn, cls) { const b = el('button', cls || '', hmEsc(label)); b.addEventListener('click', fn); return b; }
+    // okno menedżera: skala i dopasowanie największego rozmiaru, żeby po powiększeniu mieściło się na ekranie
+    function scaleHmWin(v) {
+        if (!win) return;
+        const sc = clampScale(v);
+        win.style.maxWidth = 'calc((100vw - 20px) / ' + sc + ')';
+        win.style.maxHeight = 'calc((100vh - 20px) / ' + sc + ')';
+        applyScale(win, sc);
+        const r = win.getBoundingClientRect();
+        if (r.height && r.bottom > window.innerHeight) win.style.top = Math.max(0, window.innerHeight - r.height - 10) + 'px';
+    }
+    // suwak rozmiaru okna 70–150 %
+    function scaleRow(title, desc, get, set) {
+        const r = row(title, desc);
+        const inp = el('input', 'hm-range');
+        inp.type = 'range'; inp.min = '70'; inp.max = '150'; inp.step = '5';
+        inp.value = Math.round((get() || 1) * 100);
+        inp.style.width = '180px';
+        const lab = el('span', 'hm-rangeval', inp.value + '%');
+        lab.style.minWidth = '42px';
+        inp.addEventListener('input', () => { lab.textContent = inp.value + '%'; set(clampScale(inp.value / 100)); });
+        r.c.appendChild(inp);
+        r.c.appendChild(lab);
+        r.c.appendChild(button('100%', () => { inp.value = 100; lab.textContent = '100%'; set(1); }));
+        return r.r;
+    }
     function select(options, value, onChange) {
         const s = el('select', 'hm-sel');
         options.forEach(([v, l]) => { const o = el('option', '', hmEsc(l)); o.value = v; s.appendChild(o); });
@@ -6809,6 +7257,8 @@ body .mt-quick small{color:#8fd39a!important}
             api: () => window.MenedzerToreb && window.MenedzerToreb.getCfg ? window.MenedzerToreb : null,
             render(wrap, api) {
                 const cfg = api.getCfg();
+                wrap.appendChild(scaleRow('Rozmiar okien', 'Powiększa lub pomniejsza okno menedżera toreb, szybkie wyszukiwanie i Sortownik. Możesz też przytrzymać Ctrl i kręcić kółkiem myszy nad oknem.',
+                    () => api.getCfg().scale, v => api.setCfg('scale', v)));
                 const s = row('Sortowanie toreb', 'Tak będą układane przedmioty po kliknięciu „Sortuj torby”.');
                 s.c.appendChild(select([['cl', 'po typie'], ['rarity', 'po rzadkości'], ['name', 'po nazwie']], cfg.sortKey, v => api.setCfg('sortKey', v)));
                 s.c.appendChild(select([['asc', 'rosnąco'], ['desc', 'malejąco']], cfg.sortDir, v => api.setCfg('sortDir', v)));
@@ -7000,6 +7450,8 @@ body .mt-quick small{color:#8fd39a!important}
             api: () => window.FiltrLupow,
             render(wrap, api) {
                 const cfg = api.getCfg();
+                wrap.appendChild(scaleRow('Rozmiar panelu', 'Powiększa lub pomniejsza panel filtra na ekranie. Możesz też przytrzymać Ctrl i kręcić kółkiem myszy nad panelem.',
+                    () => api.getCfg().scale, v => api.set('scale', v)));
                 wrap.appendChild(switchRow('Biorę przedmioty od ceny', 'Zaznacza „Biorę” dla każdego przedmiotu wartego co najmniej tyle złota (0 = wszystkie).',
                     () => !!api.getCfg().usePrice, v => api.set('usePrice', v)));
                 const p = row('Cena minimalna', 'Wartość przedmiotu w złocie.');
@@ -7010,7 +7462,7 @@ body .mt-quick small{color:#8fd39a!important}
                 p.c.appendChild(inp);
                 wrap.appendChild(p.r);
                 const box = el('div', 'hm-row');
-                box.innerHTML = '<b>Biorę te rodzaje przedmiotów</b><small>W grupie przy pasujących przedmiotach zaznaczy „Biorę” (jeśli przedmiot jest dla Twojej profesji), resztę oddaje.</small>';
+                box.innerHTML = '<b>Biorę te rodzaje przedmiotów</b><small>Przy pasujących przedmiotach zaznacza „Biorę” (w grupie „Bardzo chcę”, zależnie od ustawień niżej), resztę oddaje.</small>';
                 const grid = el('div', 'hm-optgrid');
                 const paint = () => grid.querySelectorAll('.hm-opt').forEach(o => o.classList.toggle('on', !!api.getCfg().take[o.dataset.k]));
                 api.kinds.forEach(k => {
@@ -7022,8 +7474,42 @@ body .mt-quick small{color:#8fd39a!important}
                 box.appendChild(grid);
                 wrap.appendChild(box);
                 paint();
-                wrap.appendChild(switchRow('Akceptuj łup automatycznie', 'Po ustawieniu wyborów od razu akceptuje łup.',
-                    () => !!api.getCfg().autoAccept, v => api.set('autoAccept', v)));
+                const pr = el('div', 'hm-row');
+                pr.innerHTML = '<b>Tylko na moją profesję</b><small>Przy tych rodzajach filtr bierze tylko przedmioty, które może nosić Twoja profesja.</small>';
+                const pgrid = el('div', 'hm-optgrid');
+                const ppaint = () => pgrid.querySelectorAll('.hm-opt').forEach(o => o.classList.toggle('on', !!(api.getCfg().profOnly || {})[o.dataset.k]));
+                api.kinds.filter(k => k.prof).forEach(k => {
+                    const o = el('div', 'hm-opt', '<span class="hm-tgl"></span><span>' + hmEsc(k.label) + '</span>');
+                    o.dataset.k = k.k;
+                    o.addEventListener('click', () => { const po = Object.assign({}, api.getCfg().profOnly); po[k.k] = !po[k.k]; api.set('profOnly', po); ppaint(); });
+                    pgrid.appendChild(o);
+                });
+                pr.appendChild(pgrid);
+                wrap.appendChild(pr);
+                ppaint();
+                const listRow = (title, desc, key) => {
+                    const r = row(title, desc);
+                    const ta = el('textarea', 'hm-num');
+                    ta.rows = 3; ta.style.width = '100%'; ta.style.resize = 'vertical';
+                    ta.placeholder = 'jedna nazwa w wierszu';
+                    ta.value = (api.getCfg()[key] || []).join('\n');
+                    ta.addEventListener('change', () => api.set(key, ta.value.split('\n').map(x => x.trim()).filter(Boolean)));
+                    ['keydown', 'keyup', 'keypress'].forEach(t => ta.addEventListener(t, e => e.stopPropagation()));
+                    r.c.appendChild(ta);
+                    wrap.appendChild(r.r);
+                };
+                listRow('Zawsze biorę', 'Przedmioty, których nazwa zawiera wpisany tekst, filtr zawsze bierze – niezależnie od reszty ustawień.', 'white');
+                listRow('Nigdy nie biorę', 'Przedmioty, których nazwa zawiera wpisany tekst, filtr zawsze oddaje. Ta lista ma pierwszeństwo przed „Zawsze biorę”.', 'black');
+                wrap.appendChild(switchRow('Legenda w grupie – tylko ona', 'W grupie, gdy w łupie jest legenda, filtr zaznacza tylko legendę, a resztę oddaje.',
+                    () => !!api.getCfg().groupLegend, v => api.set('groupLegend', v)));
+                const acc = row('Akceptuj łup automatycznie', 'Kiedy filtr ma sam zaakceptować łup. Nigdy nie akceptuje sam, gdy w łupie jest legenda albo gdy chciane przedmioty nie zmieszczą się w torbach – wtedy tylko zaznacza wybory.');
+                acc.c.appendChild(select(api.acceptModes || [['off', 'Wyłączona'], ['solo', 'Tylko solo'], ['grp', 'Tylko w grupie'], ['always', 'Zawsze']],
+                    api.getCfg().acceptMode || 'off', v => api.set('acceptMode', v)));
+                wrap.appendChild(acc.r);
+                wrap.appendChild(switchRow('„Bardzo chcę” w grupie', 'W grupie przy chcianych przedmiotach zaznacza „Bardzo chcę” zamiast „Biorę”.',
+                    () => !!api.getCfg().mustOn, v => api.set('mustOn', v)));
+                wrap.appendChild(switchRow('„Bardzo chcę” dla wszystkich przedmiotów', 'Włączone: dla każdego chcianego przedmiotu. Wyłączone: tylko dla przedmiotów Twojej profesji.',
+                    () => !!api.getCfg().mustAll, v => api.set('mustAll', v)));
                 wrap.appendChild(switchRow('Nie działaj w grupie', 'Gdy jesteś w grupie, filtr niczego nie zaznacza ani nie akceptuje – np. na herosie w dużej grupie łupy dzielisz ręcznie.',
                     () => !!api.getCfg().offInParty, v => api.set('offInParty', v)));
             }
@@ -7146,6 +7632,8 @@ body .mt-quick small{color:#8fd39a!important}
         body.innerHTML = '';
         const wrap = el('div', 'hm-set');
         body.appendChild(wrap);
+        wrap.appendChild(scaleRow('Rozmiar okna menedżera', 'Powiększa lub pomniejsza to okno. Możesz też przytrzymać Ctrl i kręcić kółkiem myszy nad oknem.',
+            () => hm.scale, v => { hm.scale = v; hmSave(); scaleHmWin(v); }));
         const o = row('Skrót otwierający menedżer', 'Naciśnij go, żeby otworzyć lub zamknąć to okno. Domyślnie Alt+G.');
         const ob = recButton(() => hm.openKey, hk => { hm.openKey = hk; hmSave(); updIconTitle(); });
         o.c.appendChild(ob);

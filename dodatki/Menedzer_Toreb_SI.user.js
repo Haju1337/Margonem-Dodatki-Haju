@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Menedżer toreb (SI)
 // @author       Haju
-// @version      1.6.1
+// @version      1.7.0
 // @description  Wyszukiwanie, sortowanie, łączenie stosów i czyszczenie toreb na SI. Sortownik: szybki podział na teleporty, mikstury, błogosławieństwa itd.
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -15,6 +15,27 @@
 
 (function () {
     'use strict';
+
+    // ---------- rozmiar okien (skala) ----------
+    // Skala 70–150 %, zmieniana w ustawieniach albo Ctrl + kółkiem myszy nad oknem.
+    const SCALE_MIN = 0.7, SCALE_MAX = 1.5;
+    const clampScale = v => Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, +v || 1)) * 20) / 20;
+    function applyScale(el, s) {
+        if (!el) return;
+        el.style.transformOrigin = '0 0';
+        el.style.scale = String(clampScale(s));
+        // po powiększeniu okno nie może wyjechać poza ekran
+        const r = el.getBoundingClientRect();
+        if (r.width && r.right > window.innerWidth) el.style.left = Math.max(0, el.offsetLeft - (r.right - window.innerWidth)) + 'px';
+        if (r.height && r.top > window.innerHeight - 40) el.style.top = Math.max(0, window.innerHeight - 40) + 'px';
+    }
+    function wheelScale(el, get, set) {
+        el.addEventListener('wheel', e => {
+            if (!e.ctrlKey) return;
+            e.preventDefault(); e.stopPropagation();
+            set(clampScale(get() + (e.deltaY < 0 ? 0.05 : -0.05)));
+        }, { passive: false });
+    }
 
     // ---------- zdarzenia gry (wspólne dla dodatków Haju: gra jest podpinana tylko raz) ----------
     // data – każda odpowiedź serwera po jej obsłużeniu przez grę (parseInput)
@@ -60,11 +81,19 @@
 
     // ---------- ustawienia ----------
     function load() {
-        const def = { sortKey: 'cl', sortDir: 'asc', sortScope: 'all', hotkey: null, quick: { x: 300, y: 80 }, open: false, win: { x: 200, y: 150 }, btn: { x: 10, y: 240 } };
+        const def = { sortKey: 'cl', sortDir: 'asc', sortScope: 'all', hotkey: null, quick: { x: 300, y: 80 }, open: false, win: { x: 200, y: 150 }, btn: { x: 10, y: 240 }, scale: 1 };
         try { return Object.assign(def, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return def; }
     }
     const cfg = load();
     function save() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* nic */ } }
+    // wszystkie okna menedżera toreb (główne, szybkie wyszukiwanie, sortownik) mają wspólną skalę
+    const scaled = new Set();
+    function scaleAll() { scaled.forEach(el => { if (el.isConnected) applyScale(el, cfg.scale); else scaled.delete(el); }); }
+    function scaleWin(el) {
+        scaled.add(el);
+        applyScale(el, cfg.scale);
+        wheelScale(el, () => cfg.scale, v => { cfg.scale = v; save(); scaleAll(); });
+    }
 
     // ---------- gra ----------
     const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -416,6 +445,7 @@
 
         document.body.appendChild(btn);
         document.body.appendChild(win);
+        scaleWin(win);
 
         const key = win.querySelector('.mt-key');
         const dir = win.querySelector('.mt-dir');
@@ -513,6 +543,7 @@
             '<div class="mt-head"><b>Szukaj w torbach</b><span class="mt-x" title="Zamknij (Esc)">✕</span></div>' +
             '<div class="mt-qbody"><input type="text" placeholder="Nazwa przedmiotu…"><small></small></div>';
         document.body.appendChild(quick);
+        scaleWin(quick);
         const qInput = quick.querySelector('input');
         const qInfo = quick.querySelector('small');
         let qt;
@@ -775,6 +806,7 @@
             '<div class="mts-search"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 3a7 7 0 0 1 5.6 11.2l5 5-1.4 1.4-5-5A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>' +
             '<input type="text" placeholder="Szukaj…"></div></div>';
         document.body.appendChild(sorter);
+        scaleWin(sorter);
 
         sorter.querySelectorAll('.mts-tab').forEach((t, i) => t.addEventListener('click', () => {
             cfg.sorter.tab = FILTERS[i].k; save(); renderSorter(true);
@@ -846,7 +878,7 @@
     let mtUi = null;
     window.MenedzerToreb = {
         getCfg: () => cfg,
-        setCfg(k, v) { cfg[k] = v; save(); if (mtUi) mtUi.sync(); },
+        setCfg(k, v) { cfg[k] = v; save(); if (k === 'scale') scaleAll(); if (mtUi) mtUi.sync(); },
         openWindow: () => { if (mtUi) mtUi.setOpen(true); },
         openSorter: () => setSorterOpen(true),
         hotkeyLabel: hk => hotkeyLabel(hk),

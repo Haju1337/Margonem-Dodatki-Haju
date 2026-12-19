@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Szukaj profilu (SI)
 // @author       Haju
-// @version      1.0.0
+// @version      1.1.0
 // @description  Dodaje opcję "Wyszukaj profil" w menu innego gracza (mapa i walka).
 // @match        https://*.margonem.pl/*
 // @exclude      https://commons.margonem.pl/*
@@ -43,6 +43,8 @@
     }
 
     window.SzukajProfilu = {
+        // dla innych dodatków (np. menu gracza na czacie): { id, account, nick }
+        open(p) { openProfile(p); },
         fromOther(id) {
             const o = window.g && window.g.other && window.g.other[id];
             if (o) openProfile({ id: o.id, account: o.account, nick: o.nick });

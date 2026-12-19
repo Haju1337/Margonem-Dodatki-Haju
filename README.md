@@ -49,13 +49,17 @@ Motywy obejmują ramkę gry, panel postaci (zakładki statystyk i odtwarzacz muz
 | **Szukaj na aukcji** | Upuść przedmiot na pole, aby znaleźć takie same na aukcji; PPM – przedmioty na Twój poziom i profesję. |
 | **Super Sprzedawca** | W sklepie przyciski 1, 2, 3 wrzucają do sprzedaży całą torbę poza chronionymi rodzajami przedmiotów. |
 | **Atak klawiszem** | Atak na potwora stojącego obok: walka szybka (domyślnie E) albo turowa (domyślnie R). |
-| **Filtr łupów** | W grupie sam zaznacza „Biorę” dla wybranych rzadkości, rodzajów przedmiotów i ceny, resztę oddaje; opcjonalnie akceptuje łup i może nie działać w grupie. Ustawienia osobne dla każdej postaci. |
+| **Filtr łupów** | Sam zaznacza w łupie wybrane rzadkości, rodzaje przedmiotów (także klucze, talizmany, neutralne) i przedmioty od ceny, resztę oddaje. „Tylko moja profesja”, listy „Zawsze biorę” / „Nigdy nie biorę”, „Bardzo chcę” w grupie, legenda w grupie. Automatyczna akceptacja: solo, w grupie albo zawsze – nigdy sama przy legendzie ani przy pełnych torbach. Ustawienia osobne dla każdej postaci. |
 | **Lepszy czat** | Własne kolory kanałów, mniejsze karty czatu, ukrywanie kart i wybór wiadomości na czacie ogólnym. |
 | **Ile expa** | Po walce pokazuje zdobyte doświadczenie także w procentach poziomu; żółte komunikaty wyżej. |
 | **Procenty na paskach** | Procent życia i doświadczenia wypisany na paskach HP i EXP. |
 | **Ostatnia walka** | PPM na ikonie koloru mapy (obok czatu) otwiera okno ostatniej walki – także po odświeżeniu gry (np. po śmierci). Kolory obrażeń i przycisk kopiowania zapisu. |
 | **Usuwanie reklamy NI** | Usuwa z ekranu gry reklamę nowego interfejsu. |
+| **Menu przedmiotów** | Prawy przycisk myszy na przedmiocie w torbie, ekwipunku lub depozycie: „Skopiuj nazwę” i „Skopiuj numerki” (kod przedmiotu do wklejenia na czacie). |
+| **Menu gracza na czacie** | Prawy przycisk myszy na nicku na czacie: przyjaciele, wrogowie, zaproszenie do grupy, przekazanie dowodzenia, a także „Wyszukaj profil” i „Pokaż EQ”, jeśli te dodatki są włączone. |
 | **New Depo** | Depozyt prywatny i klanowy: zamiana miejscami, łączenie stosów, sortowanie, wyszukiwanie we wszystkich zakładkach, zaznaczanie i przenoszenie grup; w prywatnym także przydziały zakładek (np. zakładka tylko na błogosławieństwa). |
+
+Rozmiar okna menedżera, panelu Filtra łupów i okien Menedżera toreb można zmienić (70–150 %) w ustawieniach albo trzymając Ctrl i kręcąc kółkiem myszy nad oknem.
 
 ## Pojedyncze dodatki
 
